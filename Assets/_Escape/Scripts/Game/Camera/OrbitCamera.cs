@@ -1,17 +1,19 @@
 using Escape.Config;
 using Escape.Dev;
 using Escape.Player;
+using Escape.Validation;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace Escape.CameraRig
 {
     /// <summary>
-    /// Third-person orbit camera with LMB-drag orbiting, wall spherecast collision, and low-vent comfort.
+    /// Third-person orbit camera with drag rotation and wall collision.
     /// </summary>
     public class OrbitCamera : MonoBehaviour
     {
         [Tooltip("Main Camera transform driven by this rig.")]
+        [RequiredField]
         [SerializeField] private Transform _cameraTransform;
 
         [Tooltip("Collision layers blocked by camera spherecast and vent ceiling raycast.")]
@@ -31,6 +33,7 @@ namespace Escape.CameraRig
         private float _currentMaxDistance;
         private bool _dragArmed;
         private bool _hasInitialized;
+        private bool _isInputLocked;
 
         private bool _isGlancing;
         private float _glanceTimer;
@@ -41,13 +44,20 @@ namespace Escape.CameraRig
         private float _shakeIntensity;
 
         public Transform CameraTransform => _cameraTransform;
+        public bool IsSpectatorActive => _spectatorController != null && _spectatorController.enabled;
+
+        public void SetInputLocked(bool locked)
+        {
+            _isInputLocked = locked;
+            if (locked)
+            {
+                _dragArmed = false;
+            }
+        }
 
         private void Awake()
         {
-            if (_cameraTransform == null)
-            {
-                throw new MissingReferenceException("OrbitCamera: _cameraTransform is required on " + name);
-            }
+            RequiredRef.Validate(this);
         }
 
         public void Initialize(CameraConfig config, Transform followTarget, PlayerAnimatorView animatorView)
@@ -62,6 +72,7 @@ namespace Escape.CameraRig
             _pitch = 16f;
             _smoothedPivot = followTarget.position + Vector3.up * _currentPivotHeight;
             _dragArmed = false;
+            _isInputLocked = false;
             _isGlancing = false;
             _shakeTimer = 0f;
             _hasInitialized = true;
@@ -99,6 +110,25 @@ namespace Escape.CameraRig
             _shakeTimer = duration;
         }
 
+        public void SnapBehindTarget()
+        {
+            if (!_hasInitialized || _config == null || _followTarget == null)
+            {
+                return;
+            }
+
+            _yaw = _followTarget.eulerAngles.y;
+            _pitch = 16f;
+            _currentPivotHeight = _config.PivotHeight;
+            _currentMaxDistance = _config.Distance;
+            _smoothedPivot = _followTarget.position + Vector3.up * _currentPivotHeight;
+            _isGlancing = false;
+            _shakeTimer = 0f;
+            _dragArmed = false;
+
+            UpdateCameraRig(1f);
+        }
+
         private void Update()
         {
             if (Input.GetKeyDown(KeyCode.F1) && _spectatorController != null)
@@ -129,7 +159,12 @@ namespace Escape.CameraRig
                 return;
             }
 
-            float dt = Time.unscaledDeltaTime;
+            if (_isInputLocked)
+            {
+                return;
+            }
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             HandleOrbitDrag();
             UpdateCameraRig(dt);
         }
@@ -162,7 +197,12 @@ namespace Escape.CameraRig
 
         private void UpdateCameraRig(float dt)
         {
-            // Detect low vent ceiling overhead so pivot dips and distance pulls in cleanly.
+            if (_cameraTransform == null)
+            {
+                return;
+            }
+
+            // Pull pivot down and closer inside low vents.
             Vector3 ceilingOrigin = _followTarget.position + Vector3.up * 0.6f;
             bool inLowSpace = Physics.Raycast(
                 ceilingOrigin,

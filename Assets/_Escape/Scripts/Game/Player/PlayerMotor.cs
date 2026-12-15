@@ -1,18 +1,21 @@
 using Escape.Config;
 using Escape.Core;
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.Player
 {
     /// <summary>
-    /// Third-person CharacterController movement, camera-relative facing, jumping, and ground drop-shadow.
+    /// Third-person CharacterController movement, jumping, and ground drop-shadow.
     /// </summary>
     public class PlayerMotor : MonoBehaviour
     {
         [Tooltip("CharacterController component on the Player root.")]
+        [RequiredField]
         [SerializeField] private CharacterController _controller;
 
         [Tooltip("Visual root rotated smoothly toward movement direction.")]
+        [RequiredField]
         [SerializeField] private Transform _visualRoot;
 
         [Tooltip("Optional circular drop-shadow quad projected below the player.")]
@@ -40,14 +43,7 @@ namespace Escape.Player
 
         private void Awake()
         {
-            if (_controller == null)
-            {
-                throw new MissingReferenceException("PlayerMotor: _controller is required on " + name);
-            }
-            if (_visualRoot == null)
-            {
-                throw new MissingReferenceException("PlayerMotor: _visualRoot is required on " + name);
-            }
+            RequiredRef.Validate(this);
 
             if (_dropShadow != null)
             {
@@ -84,6 +80,25 @@ namespace Escape.Player
             HorizontalSpeedNormalized = 0f;
         }
 
+        public void TeleportTo(Vector3 worldPosition, Quaternion worldRotation)
+        {
+            if (_controller == null)
+            {
+                return;
+            }
+
+            _controller.enabled = false;
+            transform.SetPositionAndRotation(worldPosition, worldRotation);
+            _verticalVelocity = -2f;
+            _interactPauseTimer = 0f;
+            HorizontalSpeedNormalized = 0f;
+            _isInputLocked = false;
+            _jumpTiming = _config != null ? new JumpTimingState(_config.CoyoteTime, _config.JumpBufferTime) : null;
+            _controller.enabled = true;
+            Physics.SyncTransforms();
+            UpdateDropShadow();
+        }
+
         private void Update()
         {
             if (_config == null || _cameraTransform == null)
@@ -91,11 +106,12 @@ namespace Escape.Player
                 return;
             }
 
-            float dt = Time.deltaTime;
-            if (dt <= 0f)
+            float rawDt = Time.deltaTime;
+            if (rawDt <= 0f)
             {
                 return;
             }
+            float dt = Mathf.Min(rawDt, 0.05f);
 
             if (_interactPauseTimer > 0f)
             {

@@ -1,19 +1,22 @@
 using System;
 using Escape.Config;
 using Escape.Interaction;
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.Player
 {
     /// <summary>
-    /// Tracks the nearest in-range interactable and executes interaction on HUD click.
+    /// Tracks the nearest interactable in range and runs interactions.
     /// </summary>
     public class PlayerInteractor : MonoBehaviour
     {
         [Tooltip("Player motor paused briefly during an Interact animation.")]
+        [RequiredField]
         [SerializeField] private PlayerMotor _motor;
 
         [Tooltip("Player animator view triggered on interact.")]
+        [RequiredField]
         [SerializeField] private PlayerAnimatorView _animatorView;
 
         [Tooltip("Height offset above player feet used for range checks.")]
@@ -31,14 +34,12 @@ namespace Escape.Player
 
         private void Awake()
         {
-            if (_motor == null)
-            {
-                throw new MissingReferenceException("PlayerInteractor: _motor is required on " + name);
-            }
-            if (_animatorView == null)
-            {
-                throw new MissingReferenceException("PlayerInteractor: _animatorView is required on " + name);
-            }
+            RequiredRef.Validate(this);
+        }
+
+        private void OnDisable()
+        {
+            SetCurrentTarget(null);
         }
 
         public void Initialize(PlayerConfig config, IInteractable[] interactables)

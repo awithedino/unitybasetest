@@ -8,18 +8,15 @@ namespace Escape.Core
         public EscapeEventType Type { get; }
         public string TargetId { get; }
         public DeathCause DeathCause { get; }
-        public EscapeObjective Objective { get; }
 
         public EscapeEvent(
             EscapeEventType type,
             string targetId = "",
-            DeathCause deathCause = DeathCause.Abyss,
-            EscapeObjective objective = EscapeObjective.ClimbToRoom1Vent)
+            DeathCause deathCause = DeathCause.Abyss)
         {
             Type = type;
             TargetId = targetId ?? string.Empty;
             DeathCause = deathCause;
-            Objective = objective;
         }
     }
 }

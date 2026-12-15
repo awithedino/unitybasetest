@@ -11,6 +11,11 @@ namespace Escape.Core
         StepsExtended = 3,
         ObjectiveChanged = 4,
         PlayerDied = 5,
-        PlayerEscaped = 6
+        PlayerEscaped = 6,
+        CheckpointReached = 7,
+        PlayerRespawned = 8,
+        StepsRetracted = 9,
+        RunPaused = 10,
+        RunResumed = 11
     }
 }

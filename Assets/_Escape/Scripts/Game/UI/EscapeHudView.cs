@@ -1,6 +1,7 @@
 using System;
 using DG.Tweening;
 using Escape.Core;
+using Escape.Validation;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,78 +9,135 @@ using UnityEngine.UI;
 namespace Escape.UI
 {
     /// <summary>
-    /// HUD presenter handling objective text, timer/deaths, interact prompt, flash, death/win panels, and safe area.
+    /// HUD presenter for timer, interact prompt, pause, death, and win UI.
     /// </summary>
     public class EscapeHudView : MonoBehaviour
     {
-        private const string ObjectiveClimb = "Climb to the Room 1 vent";
-        private const string ObjectiveButton = "Press the wall button to extend steps";
-        private const string ObjectiveCross = "Cross Room 2 to the exit vent";
-        private const string ObjectiveDone = "Escaped!";
+        private static readonly Color CountdownNormalColor = new Color(0.30f, 0.98f, 0.52f, 1f);
+        private static readonly Color CountdownUrgentColor = new Color(1f, 0.36f, 0.28f, 1f);
+        private static readonly Color NewBestColor = new Color(1f, 0.82f, 0.28f, 1f);
+        private static readonly Color SavedBestColor = new Color(0.72f, 0.78f, 0.86f, 1f);
 
         [Header("Safe Area")]
         [Tooltip("Stretched SafeArea child inside Canvas_Hud.")]
+        [RequiredField]
         [SerializeField] private RectTransform _safeArea;
 
         [Header("HUD Elements")]
-        [Tooltip("Objective text label.")]
-        [SerializeField] private TextMeshProUGUI _objectiveText;
+        [Tooltip("Large top-center run timer label.")]
+        [RequiredField]
+        [SerializeField] private TextMeshProUGUI _timerText;
 
-        [Tooltip("Run timer and death count label.")]
-        [SerializeField] private TextMeshProUGUI _statsText;
+        [Tooltip("Death count label inside the top timer card.")]
+        [RequiredField]
+        [SerializeField] private TextMeshProUGUI _deathsText;
 
-        [Tooltip("Top-right Reset button.")]
-        [SerializeField] private Button _resetButton;
+        [Tooltip("Top-right Pause button.")]
+        [RequiredField]
+        [SerializeField] private Button _pauseButton;
+
+        [Tooltip("Optional top-center pill shown while Room 2 steps are counting down.")]
+        [SerializeField] private GameObject _stepsCountdownRoot;
+
+        [Tooltip("Text label displaying remaining seconds before steps retract.")]
+        [SerializeField] private TextMeshProUGUI _stepsCountdownText;
 
         [Header("Floating Interact Prompt")]
         [Tooltip("Root RectTransform moved to the screen position of the active interactable.")]
+        [RequiredField]
         [SerializeField] private RectTransform _interactPromptRoot;
 
         [Tooltip("Inner Visual RectTransform animated cleanly with DOTween.")]
+        [RequiredField]
         [SerializeField] private RectTransform _interactPromptVisual;
 
         [Tooltip("Button clicked by the user to trigger interaction.")]
+        [RequiredField]
         [SerializeField] private Button _interactPromptButton;
 
         [Tooltip("Action text on the floating interact prompt.")]
+        [RequiredField]
         [SerializeField] private TextMeshProUGUI _interactPromptLabel;
+
+        [Header("Pause Menu")]
+        [Tooltip("Pause overlay CanvasGroup (saved inactive).")]
+        [RequiredField]
+        [SerializeField] private CanvasGroup _pausePanel;
+
+        [Tooltip("Resume button on the Pause panel.")]
+        [RequiredField]
+        [SerializeField] private Button _pauseResumeButton;
+
+        [Tooltip("Checkpoint respawn button on the Pause panel.")]
+        [RequiredField]
+        [SerializeField] private Button _pauseCheckpointButton;
+
+        [Tooltip("Restart from start button on the Pause panel.")]
+        [RequiredField]
+        [SerializeField] private Button _pauseResetButton;
 
         [Header("Feedback & End Panels")]
         [Tooltip("Full-screen red flash image shown briefly on death.")]
         [SerializeField] private Image _damageFlashImage;
 
         [Tooltip("Death overlay CanvasGroup (saved inactive).")]
+        [RequiredField]
         [SerializeField] private CanvasGroup _deathPanel;
 
         [Tooltip("Death reason text on the Death panel.")]
+        [RequiredField]
         [SerializeField] private TextMeshProUGUI _deathReasonText;
 
         [Tooltip("Reset button on the Death panel.")]
+        [RequiredField]
         [SerializeField] private Button _deathResetButton;
 
+        [Tooltip("Return to last checkpoint button on the Death panel.")]
+        [RequiredField]
+        [SerializeField] private Button _deathCheckpointButton;
+
+        [Tooltip("Optional top-center toast CanvasGroup shown when reaching a checkpoint.")]
+        [SerializeField] private CanvasGroup _checkpointToast;
+
+        [Tooltip("Text label inside the checkpoint toast.")]
+        [SerializeField] private TextMeshProUGUI _checkpointToastText;
+
         [Tooltip("Win overlay CanvasGroup (saved inactive).")]
+        [RequiredField]
         [SerializeField] private CanvasGroup _winPanel;
 
         [Tooltip("Summary text on the Win panel.")]
+        [RequiredField]
         [SerializeField] private TextMeshProUGUI _winSummaryText;
 
+        [Tooltip("Best time and new-record label on the Win panel.")]
+        [RequiredField]
+        [SerializeField] private TextMeshProUGUI _winBestTimeText;
+
         [Tooltip("Reset button on the Win panel.")]
+        [RequiredField]
         [SerializeField] private Button _winResetButton;
 
         private Rect _lastSafeArea;
         private int _lastWholeSecond = -1;
         private int _lastDeathCount = -1;
+        private int _lastCountdownTenths = -1;
         private bool _promptVisible;
+        private bool _countdownVisible;
         private Tween _promptTween;
         private Tween _flashTween;
         private Tween _panelTween;
+        private Tween _toastTween;
 
         public event Action ResetRequested;
+        public event Action RespawnAtCheckpointRequested;
         public event Action InteractRequested;
+        public event Action PauseRequested;
+        public event Action ResumeRequested;
 
         private void Awake()
         {
-            ValidateFields();
+            RequiredRef.Validate(this);
             HideEndPanelsImmediate();
             HideInteractPromptImmediate();
             ApplySafeAreaIfChanged();
@@ -87,18 +145,12 @@ namespace Escape.UI
 
         private void OnEnable()
         {
-            _resetButton.onClick.AddListener(HandleResetClicked);
-            _deathResetButton.onClick.AddListener(HandleResetClicked);
-            _winResetButton.onClick.AddListener(HandleResetClicked);
-            _interactPromptButton.onClick.AddListener(HandleInteractClicked);
+            BindButtons(true);
         }
 
         private void OnDisable()
         {
-            _resetButton.onClick.RemoveListener(HandleResetClicked);
-            _deathResetButton.onClick.RemoveListener(HandleResetClicked);
-            _winResetButton.onClick.RemoveListener(HandleResetClicked);
-            _interactPromptButton.onClick.RemoveListener(HandleInteractClicked);
+            BindButtons(false);
             KillTweens();
         }
 
@@ -107,38 +159,58 @@ namespace Escape.UI
             ApplySafeAreaIfChanged();
         }
 
-        public void SetObjective(EscapeObjective objective)
-        {
-            switch (objective)
-            {
-                case EscapeObjective.ActivateRoom2Steps:
-                    _objectiveText.text = ObjectiveButton;
-                    break;
-                case EscapeObjective.CrossRoom2ToExit:
-                    _objectiveText.text = ObjectiveCross;
-                    break;
-                case EscapeObjective.Escaped:
-                    _objectiveText.text = ObjectiveDone;
-                    break;
-                default:
-                    _objectiveText.text = ObjectiveClimb;
-                    break;
-            }
-        }
-
         public void SetStats(float elapsedSeconds, int deaths)
         {
             int wholeSeconds = Mathf.Max(0, Mathf.FloorToInt(elapsedSeconds));
-            if (wholeSeconds == _lastWholeSecond && deaths == _lastDeathCount)
+            if (wholeSeconds != _lastWholeSecond)
+            {
+                _lastWholeSecond = wholeSeconds;
+                int mins = wholeSeconds / 60;
+                int secs = wholeSeconds % 60;
+                _timerText.SetText("{0:00}:{1:00}", mins, secs);
+            }
+
+            if (deaths != _lastDeathCount)
+            {
+                _lastDeathCount = deaths;
+                _deathsText.SetText("Deaths: {0}", deaths);
+            }
+        }
+
+        public void SetStepsCountdown(bool active, float remainingSeconds)
+        {
+            if (_stepsCountdownRoot == null)
             {
                 return;
             }
 
-            _lastWholeSecond = wholeSeconds;
-            _lastDeathCount = deaths;
-            int mins = wholeSeconds / 60;
-            int secs = wholeSeconds % 60;
-            _statsText.text = string.Format("{0:00}:{1:00}   |   Deaths: {2}", mins, secs, deaths);
+            if (!active)
+            {
+                if (_countdownVisible)
+                {
+                    _countdownVisible = false;
+                    _lastCountdownTenths = -1;
+                    _stepsCountdownRoot.SetActive(false);
+                }
+                return;
+            }
+
+            if (!_countdownVisible)
+            {
+                _countdownVisible = true;
+                _stepsCountdownRoot.SetActive(true);
+            }
+
+            int tenths = Mathf.Clamp(Mathf.CeilToInt(remainingSeconds * 10f), 0, 999);
+            if (tenths != _lastCountdownTenths)
+            {
+                _lastCountdownTenths = tenths;
+                if (_stepsCountdownText != null)
+                {
+                    _stepsCountdownText.SetText("STEPS: {0}.{1}s", tenths / 10, tenths % 10);
+                    _stepsCountdownText.color = remainingSeconds <= 2f ? CountdownUrgentColor : CountdownNormalColor;
+                }
+            }
         }
 
         public void ShowInteractPrompt(string label, Vector3 worldPos, Camera worldCamera)
@@ -166,10 +238,7 @@ namespace Escape.UI
             {
                 _promptVisible = true;
                 _interactPromptRoot.gameObject.SetActive(true);
-                if (_promptTween != null && _promptTween.IsActive())
-                {
-                    _promptTween.Kill();
-                }
+                TweenUtility.Kill(ref _promptTween);
                 _interactPromptVisual.localScale = new Vector3(0.75f, 0.75f, 1f);
                 _promptTween = _interactPromptVisual
                     .DOScale(Vector3.one, 0.18f)
@@ -181,17 +250,35 @@ namespace Escape.UI
         public void HideInteractPromptImmediate()
         {
             _promptVisible = false;
-            if (_promptTween != null && _promptTween.IsActive())
-            {
-                _promptTween.Kill();
-            }
+            TweenUtility.Kill(ref _promptTween);
             if (_interactPromptRoot != null)
             {
                 _interactPromptRoot.gameObject.SetActive(false);
             }
         }
 
-        public void ShowDeath(DeathCause cause)
+        public void ShowPause(bool hasCheckpoint)
+        {
+            HideInteractPromptImmediate();
+            _pauseCheckpointButton.interactable = hasCheckpoint;
+            ShowPanel(_pausePanel, delay: 0f, duration: 0.16f);
+        }
+
+        public void HidePauseImmediate()
+        {
+            TweenUtility.Kill(ref _panelTween);
+            HideCanvasGroup(_pausePanel);
+        }
+
+        public void SetPauseButtonVisible(bool visible)
+        {
+            if (_pauseButton != null)
+            {
+                _pauseButton.gameObject.SetActive(visible);
+            }
+        }
+
+        public void ShowDeath(DeathCause cause, bool hasCheckpoint = false)
         {
             HideInteractPromptImmediate();
             TriggerDamageFlash();
@@ -200,19 +287,74 @@ namespace Escape.UI
                 ? "Hit by spike trap in Room 2"
                 : "Fell into the Room 2 abyss";
 
-            ShowPanel(_deathPanel, delay: 0.45f);
+            _deathCheckpointButton.interactable = hasCheckpoint;
+            ShowPanel(_deathPanel, delay: 0.45f, duration: 0.3f);
         }
 
-        public void ShowWin(float elapsedSeconds, int deaths)
+        public void HideDeathImmediate()
+        {
+            TweenUtility.Kill(ref _panelTween);
+            TweenUtility.Kill(ref _flashTween);
+            HideCanvasGroup(_deathPanel);
+            ClearDamageFlash();
+        }
+
+        public void ShowCheckpointReached(string checkpointName)
+        {
+            if (_checkpointToast == null)
+            {
+                return;
+            }
+
+            if (_checkpointToastText != null)
+            {
+                _checkpointToastText.text = string.IsNullOrEmpty(checkpointName)
+                    ? "CHECKPOINT REACHED"
+                    : "CHECKPOINT: " + checkpointName.ToUpperInvariant();
+            }
+
+            TweenUtility.Kill(ref _toastTween);
+
+            _checkpointToast.gameObject.SetActive(true);
+            _checkpointToast.alpha = 0f;
+            _checkpointToast.interactable = false;
+            _checkpointToast.blocksRaycasts = false;
+
+            Sequence seq = DOTween.Sequence();
+            seq.Append(DOTween.To(() => _checkpointToast.alpha, a => _checkpointToast.alpha = a, 1f, 0.2f));
+            seq.AppendInterval(1.6f);
+            seq.Append(DOTween.To(() => _checkpointToast.alpha, a => _checkpointToast.alpha = a, 0f, 0.35f));
+            seq.OnComplete(() =>
+            {
+                if (_checkpointToast != null)
+                {
+                    _checkpointToast.gameObject.SetActive(false);
+                }
+            });
+            seq.SetUpdate(true);
+            _toastTween = seq;
+        }
+
+        public void ShowWin(float elapsedSeconds, int deaths, float bestSeconds, bool isNewBest)
         {
             HideInteractPromptImmediate();
 
-            int whole = Mathf.Max(0, Mathf.FloorToInt(elapsedSeconds));
-            int mins = whole / 60;
-            int secs = whole % 60;
-            _winSummaryText.text = string.Format("Time: {0:00}:{1:00}   |   Deaths: {2}", mins, secs, deaths);
+            _winSummaryText.text = string.Format("Time: {0}   |   Deaths: {1}", FormatWinTime(elapsedSeconds), deaths);
+            _winBestTimeText.text = isNewBest
+                ? string.Format("Best: {0}   \u2022   NEW BEST!", FormatWinTime(bestSeconds))
+                : string.Format("Best: {0}", FormatWinTime(bestSeconds));
+            _winBestTimeText.color = isNewBest ? NewBestColor : SavedBestColor;
 
-            ShowPanel(_winPanel, delay: 0.1f);
+            ShowPanel(_winPanel, delay: 0.1f, duration: 0.3f);
+        }
+
+        private static string FormatWinTime(float seconds)
+        {
+            int totalTenths = Mathf.Max(0, Mathf.FloorToInt(seconds * 10f + 0.0001f));
+            int mins = totalTenths / 600;
+            int secs = (totalTenths % 600) / 10;
+            int tenths = totalTenths % 10;
+            return string.Format("{0:00}:{1:00}.{2}", mins, secs, tenths);
         }
 
         private void TriggerDamageFlash()
@@ -222,10 +364,7 @@ namespace Escape.UI
                 return;
             }
 
-            if (_flashTween != null && _flashTween.IsActive())
-            {
-                _flashTween.Kill();
-            }
+            TweenUtility.Kill(ref _flashTween);
 
             Color c = _damageFlashImage.color;
             c.a = 0.52f;
@@ -237,44 +376,85 @@ namespace Escape.UI
                 .SetUpdate(true);
         }
 
-        private void ShowPanel(CanvasGroup panel, float delay)
+        private void ShowPanel(CanvasGroup panel, float delay, float duration)
         {
-            if (_panelTween != null && _panelTween.IsActive())
-            {
-                _panelTween.Kill();
-            }
+            TweenUtility.Kill(ref _panelTween);
 
             panel.gameObject.SetActive(true);
             panel.alpha = 0f;
             panel.interactable = true;
             panel.blocksRaycasts = true;
             _panelTween = DOTween
-                .To(() => panel.alpha, a => panel.alpha = a, 1f, 0.3f)
+                .To(() => panel.alpha, a => panel.alpha = a, 1f, duration)
                 .SetDelay(delay)
                 .SetUpdate(true);
         }
 
         private void HideEndPanelsImmediate()
         {
-            if (_deathPanel != null)
+            HideCanvasGroup(_pausePanel);
+            HideCanvasGroup(_deathPanel);
+            HideCanvasGroup(_winPanel);
+            HideCanvasGroup(_checkpointToast);
+            ClearDamageFlash();
+
+            if (_stepsCountdownRoot != null)
             {
-                _deathPanel.alpha = 0f;
-                _deathPanel.interactable = false;
-                _deathPanel.blocksRaycasts = false;
-                _deathPanel.gameObject.SetActive(false);
+                _countdownVisible = false;
+                _lastCountdownTenths = -1;
+                _stepsCountdownRoot.SetActive(false);
             }
-            if (_winPanel != null)
-            {
-                _winPanel.alpha = 0f;
-                _winPanel.interactable = false;
-                _winPanel.blocksRaycasts = false;
-                _winPanel.gameObject.SetActive(false);
-            }
+        }
+
+        private void ClearDamageFlash()
+        {
             if (_damageFlashImage != null)
             {
                 Color c = _damageFlashImage.color;
                 c.a = 0f;
                 _damageFlashImage.color = c;
+            }
+        }
+
+        private static void HideCanvasGroup(CanvasGroup group)
+        {
+            if (group == null)
+            {
+                return;
+            }
+
+            group.alpha = 0f;
+            group.interactable = false;
+            group.blocksRaycasts = false;
+            group.gameObject.SetActive(false);
+        }
+
+        private void BindButtons(bool subscribe)
+        {
+            BindButton(_pauseButton, HandlePauseClicked, subscribe);
+            BindButton(_pauseResumeButton, HandleResumeClicked, subscribe);
+            BindButton(_pauseCheckpointButton, HandleCheckpointClicked, subscribe);
+            BindButton(_pauseResetButton, HandleResetClicked, subscribe);
+            BindButton(_deathResetButton, HandleResetClicked, subscribe);
+            BindButton(_deathCheckpointButton, HandleCheckpointClicked, subscribe);
+            BindButton(_winResetButton, HandleResetClicked, subscribe);
+            BindButton(_interactPromptButton, HandleInteractClicked, subscribe);
+        }
+
+        private static void BindButton(Button button, UnityEngine.Events.UnityAction handler, bool subscribe)
+        {
+            if (button == null)
+            {
+                return;
+            }
+
+            if (subscribe)
+            {
+                button.onClick.AddListener(handler);
+            }
+            else
+            {
+                button.onClick.RemoveListener(handler);
             }
         }
 
@@ -304,11 +484,35 @@ namespace Escape.UI
             _safeArea.anchorMax = new Vector2(maxX, maxY);
         }
 
+        private void HandlePauseClicked()
+        {
+            if (PauseRequested != null)
+            {
+                PauseRequested.Invoke();
+            }
+        }
+
+        private void HandleResumeClicked()
+        {
+            if (ResumeRequested != null)
+            {
+                ResumeRequested.Invoke();
+            }
+        }
+
         private void HandleResetClicked()
         {
             if (ResetRequested != null)
             {
                 ResetRequested.Invoke();
+            }
+        }
+
+        private void HandleCheckpointClicked()
+        {
+            if (RespawnAtCheckpointRequested != null)
+            {
+                RespawnAtCheckpointRequested.Invoke();
             }
         }
 
@@ -322,27 +526,10 @@ namespace Escape.UI
 
         private void KillTweens()
         {
-            if (_promptTween != null && _promptTween.IsActive()) _promptTween.Kill();
-            if (_flashTween != null && _flashTween.IsActive()) _flashTween.Kill();
-            if (_panelTween != null && _panelTween.IsActive()) _panelTween.Kill();
-        }
-
-        private void ValidateFields()
-        {
-            if (_safeArea == null) throw new MissingReferenceException("EscapeHudView: _safeArea is required.");
-            if (_objectiveText == null) throw new MissingReferenceException("EscapeHudView: _objectiveText is required.");
-            if (_statsText == null) throw new MissingReferenceException("EscapeHudView: _statsText is required.");
-            if (_resetButton == null) throw new MissingReferenceException("EscapeHudView: _resetButton is required.");
-            if (_interactPromptRoot == null) throw new MissingReferenceException("EscapeHudView: _interactPromptRoot is required.");
-            if (_interactPromptVisual == null) throw new MissingReferenceException("EscapeHudView: _interactPromptVisual is required.");
-            if (_interactPromptButton == null) throw new MissingReferenceException("EscapeHudView: _interactPromptButton is required.");
-            if (_interactPromptLabel == null) throw new MissingReferenceException("EscapeHudView: _interactPromptLabel is required.");
-            if (_deathPanel == null) throw new MissingReferenceException("EscapeHudView: _deathPanel is required.");
-            if (_deathReasonText == null) throw new MissingReferenceException("EscapeHudView: _deathReasonText is required.");
-            if (_deathResetButton == null) throw new MissingReferenceException("EscapeHudView: _deathResetButton is required.");
-            if (_winPanel == null) throw new MissingReferenceException("EscapeHudView: _winPanel is required.");
-            if (_winSummaryText == null) throw new MissingReferenceException("EscapeHudView: _winSummaryText is required.");
-            if (_winResetButton == null) throw new MissingReferenceException("EscapeHudView: _winResetButton is required.");
+            TweenUtility.Kill(ref _promptTween);
+            TweenUtility.Kill(ref _flashTween);
+            TweenUtility.Kill(ref _panelTween);
+            TweenUtility.Kill(ref _toastTween);
         }
     }
 }

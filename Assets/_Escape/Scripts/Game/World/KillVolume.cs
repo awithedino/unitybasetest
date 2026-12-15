@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Escape.World
 {
     /// <summary>
-    /// Trigger volume that kills the player on entry with a configured cause.
+    /// Trigger volume that kills the player with a configured cause.
     /// </summary>
     public class KillVolume : MonoBehaviour
     {
@@ -19,30 +19,10 @@ namespace Escape.World
 
         private void OnTriggerEnter(Collider other)
         {
-            if (!IsPlayerCollider(other))
-            {
-                return;
-            }
-
-            if (Triggered != null)
+            if (PlayerColliderUtility.IsPlayer(other, _playerTag) && Triggered != null)
             {
                 Triggered.Invoke(_cause);
             }
-        }
-
-        private bool IsPlayerCollider(Collider other)
-        {
-            if (other == null)
-            {
-                return false;
-            }
-
-            if (!string.IsNullOrEmpty(_playerTag) && other.CompareTag(_playerTag))
-            {
-                return true;
-            }
-
-            return other.GetComponent<CharacterController>() != null;
         }
     }
 }

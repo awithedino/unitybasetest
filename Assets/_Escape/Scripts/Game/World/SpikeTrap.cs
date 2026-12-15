@@ -1,5 +1,6 @@
 using System;
 using Escape.Core;
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.World
@@ -10,16 +11,18 @@ namespace Escape.World
     public class SpikeTrap : MonoBehaviour
     {
         [Tooltip("Child transform holding the spike meshes moved vertically.")]
+        [RequiredField]
         [SerializeField] private Transform _spikesVisual;
 
-        [Tooltip("Trigger collider enabled only while spikes are extended and lethal.")]
+        [Tooltip("Trigger collider covering the spike bed (kept enabled so Physics.OverlapBox works reliably).")]
+        [RequiredField]
         [SerializeField] private Collider _hazardCollider;
 
         [Tooltip("Local Y offset when spikes are retracted inside the baseplate.")]
-        [SerializeField] private float _retractedLocalY = -0.34f;
+        [SerializeField] private float _retractedLocalY = -0.52f;
 
         [Tooltip("Local Y offset during the pre-strike warning peek.")]
-        [SerializeField] private float _warningLocalY = -0.19f;
+        [SerializeField] private float _warningLocalY = -0.34f;
 
         [Tooltip("Local Y offset when spikes are fully extended.")]
         [SerializeField] private float _extendedLocalY = 0f;
@@ -32,6 +35,8 @@ namespace Escape.World
         [Min(0f)]
         [SerializeField] private float _phaseOffsetSeconds;
 
+        private readonly Collider[] _overlapBuffer = new Collider[16];
+        private BoxCollider _hazardBox;
         private TrapCycleState _cycle;
         private float _currentLocalY;
 
@@ -39,15 +44,11 @@ namespace Escape.World
 
         private void Awake()
         {
-            if (_spikesVisual == null)
-            {
-                throw new MissingReferenceException("SpikeTrap: _spikesVisual is required on " + name);
-            }
-            if (_hazardCollider == null)
-            {
-                throw new MissingReferenceException("SpikeTrap: _hazardCollider is required on " + name);
-            }
+            RequiredRef.Validate(this);
 
+            _hazardBox = _hazardCollider as BoxCollider;
+            _hazardCollider.enabled = true;
+            _hazardCollider.isTrigger = true;
             _currentLocalY = _extendedLocalY;
         }
 
@@ -59,40 +60,81 @@ namespace Escape.World
 
         private void Update()
         {
-            if (_cycle == null)
+            float rawDt = Time.deltaTime;
+            if (_cycle == null || rawDt <= 0f)
             {
                 return;
             }
 
-            _cycle.Tick(Time.deltaTime);
-            _hazardCollider.enabled = _cycle.IsLethal;
+            float dt = Mathf.Min(rawDt, 0.05f);
+            _cycle.Tick(dt);
 
             float targetY = GetTargetLocalY(_cycle.Phase);
-            _currentLocalY = Mathf.Lerp(_currentLocalY, targetY, 1f - Mathf.Exp(-_visualSpeed * Time.deltaTime));
+            _currentLocalY = Mathf.Lerp(_currentLocalY, targetY, 1f - Mathf.Exp(-_visualSpeed * dt));
             Vector3 pos = _spikesVisual.localPosition;
             pos.y = _currentLocalY;
             _spikesVisual.localPosition = pos;
+
+            if (_cycle.IsLethal)
+            {
+                CheckLethalOverlap();
+            }
         }
 
         private void OnTriggerEnter(Collider other)
         {
-            if (_cycle == null || !_cycle.IsLethal || other == null)
+            TryTriggerForCollider(other);
+        }
+
+        private void OnTriggerStay(Collider other)
+        {
+            TryTriggerForCollider(other);
+        }
+
+        private void CheckLethalOverlap()
+        {
+            if (_hazardBox == null)
             {
                 return;
             }
 
-            if (other.CompareTag("Player") || other.GetComponent<CharacterController>() != null)
+            Transform colTransform = _hazardBox.transform;
+            Vector3 center = colTransform.TransformPoint(_hazardBox.center);
+            Vector3 halfExtents = Vector3.Scale(_hazardBox.size * 0.5f, colTransform.lossyScale);
+            int count = Physics.OverlapBoxNonAlloc(
+                center,
+                halfExtents,
+                _overlapBuffer,
+                colTransform.rotation,
+                ~0,
+                QueryTriggerInteraction.Ignore);
+
+            for (int i = 0; i < count; i++)
             {
-                if (Triggered != null)
+                if (TryTriggerForCollider(_overlapBuffer[i]))
                 {
-                    Triggered.Invoke(DeathCause.Trap);
+                    break;
                 }
             }
         }
 
+        private bool TryTriggerForCollider(Collider other)
+        {
+            if (_cycle == null || !_cycle.IsLethal || !PlayerColliderUtility.IsPlayer(other))
+            {
+                return false;
+            }
+
+            if (Triggered != null)
+            {
+                Triggered.Invoke(DeathCause.Trap);
+            }
+            return true;
+        }
+
         private void ApplyVisualImmediate()
         {
-            _hazardCollider.enabled = _cycle.IsLethal;
+            _hazardCollider.enabled = true;
             _currentLocalY = GetTargetLocalY(_cycle.Phase);
             Vector3 pos = _spikesVisual.localPosition;
             pos.y = _currentLocalY;

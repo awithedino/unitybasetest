@@ -11,7 +11,7 @@ namespace Escape.Config
         [Header("Framing")]
         [Tooltip("Desired follow distance behind the player in open rooms.")]
         [Min(1f)]
-        [SerializeField] private float _distance = 5.2f;
+        [SerializeField] private float _distance = 3.8f;
 
         [Tooltip("Closest allowed distance during collision pinch.")]
         [Min(0.3f)]
@@ -19,11 +19,11 @@ namespace Escape.Config
 
         [Tooltip("Maximum camera distance when inside a low-ceiling vent.")]
         [Min(0.8f)]
-        [SerializeField] private float _ventMaxDistance = 2.3f;
+        [SerializeField] private float _ventMaxDistance = 2.0f;
 
         [Tooltip("Pivot height above player feet in open rooms.")]
         [Min(0.2f)]
-        [SerializeField] private float _pivotHeight = 1.45f;
+        [SerializeField] private float _pivotHeight = 1.35f;
 
         [Tooltip("Pivot height above player feet when inside a low-ceiling vent.")]
         [Min(0.2f)]
@@ -61,7 +61,7 @@ namespace Escape.Config
 
         [Tooltip("Distance below which character renderers hide inside tight vents to avoid clipping.")]
         [Min(0.1f)]
-        [SerializeField] private float _fadeCharacterDistance = 1.25f;
+        [SerializeField] private float _fadeCharacterDistance = 1.05f;
 
         public float Distance => _distance;
         public float MinDistance => _minDistance;

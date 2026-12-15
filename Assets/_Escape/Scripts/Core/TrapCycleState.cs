@@ -1,7 +1,7 @@
 namespace Escape.Core
 {
     /// <summary>
-    /// Deterministic rhythmic trap timer controlling retracted, warning, and lethal extended windows.
+    /// Rhythmic trap state machine for retracted, warning, and lethal phases.
     /// </summary>
     public sealed class TrapCycleState
     {

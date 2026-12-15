@@ -60,6 +60,10 @@ namespace Escape.Config
         [Min(0f)]
         [SerializeField] private float _stepExtendStagger = 0.14f;
 
+        [Tooltip("Seconds Room 2 steps remain extended before retracting (0 disables auto-retract).")]
+        [Min(0f)]
+        [SerializeField] private float _stepsHoldDuration = 5f;
+
         [Header("Traps")]
         [Tooltip("Full period of each rhythmic spike trap cycle (seconds).")]
         [Min(0.5f)]
@@ -85,6 +89,7 @@ namespace Escape.Config
         public float DoorSlideDuration => _doorSlideDuration;
         public float StepExtendDuration => _stepExtendDuration;
         public float StepExtendStagger => _stepExtendStagger;
+        public float StepsHoldDuration => _stepsHoldDuration;
         public float TrapCyclePeriod => _trapCyclePeriod;
         public float TrapWarningDuration => _trapWarningDuration;
         public float TrapActiveDuration => _trapActiveDuration;
@@ -97,7 +102,8 @@ namespace Escape.Config
                 _interactDuration,
                 _trapCyclePeriod,
                 _trapWarningDuration,
-                _trapActiveDuration);
+                _trapActiveDuration,
+                _stepsHoldDuration);
         }
 
         public bool IsValid()
@@ -115,6 +121,7 @@ namespace Escape.Config
                 && IsFinitePositive(_doorSlideDuration)
                 && IsFinitePositive(_stepExtendDuration)
                 && _stepExtendStagger >= 0f && float.IsFinite(_stepExtendStagger)
+                && _stepsHoldDuration >= 0f && float.IsFinite(_stepsHoldDuration)
                 && IsFinitePositive(_trapCyclePeriod)
                 && _trapWarningDuration >= 0f && float.IsFinite(_trapWarningDuration)
                 && _trapActiveDuration >= 0f && float.IsFinite(_trapActiveDuration)

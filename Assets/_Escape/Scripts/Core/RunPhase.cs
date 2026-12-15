@@ -7,6 +7,7 @@ namespace Escape.Core
     {
         Playing = 0,
         Dead = 1,
-        Escaped = 2
+        Escaped = 2,
+        Paused = 3
     }
 }

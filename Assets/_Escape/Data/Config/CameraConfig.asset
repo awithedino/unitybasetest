@@ -12,10 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d62a300c4d7efcb4a92f8abb78224469, type: 3}
   m_Name: CameraConfig
   m_EditorClassIdentifier: 
-  _distance: 5.2
+  _distance: 3.8
   _minDistance: 0.9
-  _ventMaxDistance: 2.3
-  _pivotHeight: 1.45
+  _ventMaxDistance: 2
+  _pivotHeight: 1.35
   _ventPivotHeight: 1.15
   _followSmoothing: 14
   _orbitSensitivity: 3.2
@@ -24,4 +24,4 @@ MonoBehaviour:
   _collisionRadius: 0.25
   _ventCeilingCheckHeight: 2.5
   _glanceDuration: 1.1
-  _fadeCharacterDistance: 1.25
+  _fadeCharacterDistance: 1.05

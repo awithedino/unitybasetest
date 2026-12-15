@@ -24,6 +24,7 @@ MonoBehaviour:
   _doorSlideDuration: 0.55
   _stepExtendDuration: 0.45
   _stepExtendStagger: 0.14
+  _stepsHoldDuration: 5
   _trapCyclePeriod: 3.2
   _trapWarningDuration: 0.6
   _trapActiveDuration: 1.1

@@ -1,17 +1,20 @@
 using DG.Tweening;
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.Interaction
 {
     /// <summary>
-    /// Controls Room 2's wall steps, starting retracted and extending in a staggered sequence.
+    /// Controls Room 2's staggered retractable wall steps.
     /// </summary>
     public class RetractableSteps : MonoBehaviour
     {
         [Tooltip("Ordered step transforms in their authored extended positions.")]
+        [RequiredField]
         [SerializeField] private Transform[] _steps;
 
         [Tooltip("Matching colliders enabled only once steps extend.")]
+        [RequiredField]
         [SerializeField] private Collider[] _stepColliders;
 
         [Tooltip("Local offset from extended position to retracted position inside the wall.")]
@@ -25,15 +28,6 @@ namespace Escape.Interaction
 
         private void Awake()
         {
-            if (_steps == null || _steps.Length == 0)
-            {
-                throw new MissingReferenceException("RetractableSteps: _steps is empty on " + name);
-            }
-            if (_stepColliders == null || _stepColliders.Length != _steps.Length)
-            {
-                throw new MissingReferenceException("RetractableSteps: _stepColliders must match _steps length on " + name);
-            }
-
             CaptureExtendedPositions();
             _activeTweens = new Tween[_steps.Length];
             ResetRetracted();
@@ -78,6 +72,34 @@ namespace Escape.Interaction
             }
         }
 
+        public void RetractAll(float duration, float stagger)
+        {
+            if (!IsExtended)
+            {
+                return;
+            }
+
+            CaptureExtendedPositions();
+            KillTweens();
+            IsExtended = false;
+
+            for (int i = 0; i < _steps.Length; i++)
+            {
+                int index = i;
+                _activeTweens[i] = _steps[i]
+                    .DOLocalMove(_extendedLocalPositions[i] + _retractLocalOffset, duration)
+                    .SetDelay(i * stagger)
+                    .SetEase(Ease.InBack)
+                    .OnComplete(() =>
+                    {
+                        if (_stepColliders[index] != null)
+                        {
+                            _stepColliders[index].enabled = false;
+                        }
+                    });
+            }
+        }
+
         private void CaptureExtendedPositions()
         {
             if (_capturedPositions)
@@ -85,17 +107,15 @@ namespace Escape.Interaction
                 return;
             }
 
+            RequiredRef.Validate(this);
+            if (_stepColliders.Length != _steps.Length)
+            {
+                throw new MissingReferenceException("RetractableSteps: _stepColliders must match _steps length on " + name);
+            }
+
             _extendedLocalPositions = new Vector3[_steps.Length];
             for (int i = 0; i < _steps.Length; i++)
             {
-                if (_steps[i] == null)
-                {
-                    throw new MissingReferenceException("RetractableSteps: null step element at index " + i);
-                }
-                if (_stepColliders[i] == null)
-                {
-                    throw new MissingReferenceException("RetractableSteps: null step collider at index " + i);
-                }
                 _extendedLocalPositions[i] = _steps[i].localPosition;
             }
             _capturedPositions = true;
@@ -110,11 +130,7 @@ namespace Escape.Interaction
 
             for (int i = 0; i < _activeTweens.Length; i++)
             {
-                if (_activeTweens[i] != null && _activeTweens[i].IsActive())
-                {
-                    _activeTweens[i].Kill();
-                }
-                _activeTweens[i] = null;
+                TweenUtility.Kill(ref _activeTweens[i]);
             }
         }
     }

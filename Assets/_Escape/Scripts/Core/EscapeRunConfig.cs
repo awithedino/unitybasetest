@@ -11,6 +11,7 @@ namespace Escape.Core
         public float TrapCyclePeriod { get; }
         public float TrapWarningDuration { get; }
         public float TrapActiveDuration { get; }
+        public float StepsHoldDuration { get; }
 
         public EscapeRunConfig(
             float coyoteTime,
@@ -18,7 +19,8 @@ namespace Escape.Core
             float interactDuration,
             float trapCyclePeriod,
             float trapWarningDuration,
-            float trapActiveDuration)
+            float trapActiveDuration,
+            float stepsHoldDuration = 5f)
         {
             CoyoteTime = coyoteTime;
             JumpBufferTime = jumpBufferTime;
@@ -26,6 +28,7 @@ namespace Escape.Core
             TrapCyclePeriod = trapCyclePeriod;
             TrapWarningDuration = trapWarningDuration;
             TrapActiveDuration = trapActiveDuration;
+            StepsHoldDuration = stepsHoldDuration;
         }
     }
 }

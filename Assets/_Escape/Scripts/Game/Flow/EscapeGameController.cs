@@ -5,45 +5,47 @@ using Escape.Core;
 using Escape.Interaction;
 using Escape.Player;
 using Escape.UI;
+using Escape.Validation;
 using Escape.World;
 using UnityEngine;
 
 namespace Escape.Flow
 {
     /// <summary>
-    /// Single scene composition root wiring pure-C# run rules to player, interactables, camera, and HUD.
+    /// Scene composition root wiring run rules to player, world, camera, and HUD.
     /// </summary>
     public class EscapeGameController : MonoBehaviour
     {
-        private static int _sessionDeathCount;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStaticState()
-        {
-            _sessionDeathCount = 0;
-        }
+        private const string BestTimePrefsKey = "Escape_BestTimeSeconds";
 
         [Header("Config")]
         [Tooltip("Player movement, jump, interaction, and trap timing config.")]
+        [RequiredField]
         [SerializeField] private PlayerConfig _playerConfig;
 
         [Tooltip("Camera follow, orbit, collision, and glance config.")]
+        [RequiredField]
         [SerializeField] private CameraConfig _cameraConfig;
 
         [Header("Scene Actors")]
         [Tooltip("Player movement controller.")]
+        [RequiredField]
         [SerializeField] private PlayerMotor _playerMotor;
 
         [Tooltip("Player animation presenter.")]
+        [RequiredField]
         [SerializeField] private PlayerAnimatorView _playerAnimator;
 
         [Tooltip("Player interaction scanner.")]
+        [RequiredField]
         [SerializeField] private PlayerInteractor _playerInteractor;
 
         [Tooltip("Third-person orbit camera rig.")]
+        [RequiredField]
         [SerializeField] private OrbitCamera _orbitCamera;
 
         [Tooltip("HUD view presenter.")]
+        [RequiredField]
         [SerializeField] private EscapeHudView _hudView;
 
         [Header("Level Interactables & Triggers")]
@@ -59,11 +61,14 @@ namespace Escape.Flow
         [Tooltip("Rhythmic spike traps in Room 2.")]
         [SerializeField] private SpikeTrap[] _spikeTraps;
 
-        [Tooltip("Trigger at Room 2 entry desk advancing the objective.")]
-        [SerializeField] private Room2EntryTrigger _room2EntryTrigger;
-
         [Tooltip("Exit trigger at the end of Room 2's vent.")]
         [SerializeField] private ExitVolume _exitVolume;
+
+        [Tooltip("Ordered checkpoints in Room 2.")]
+        [SerializeField] private CheckpointZone[] _checkpoints;
+
+        [Tooltip("Starting locker door in Room 1 that the player opens to begin.")]
+        [SerializeField] private LockerDoor _startLockerDoor;
 
         private EscapeRunState _runState;
         private readonly List<EscapeEvent> _eventBuffer = new List<EscapeEvent>(8);
@@ -73,17 +78,35 @@ namespace Escape.Flow
         private void Awake()
         {
             Application.targetFrameRate = 60;
-            ValidateReferences();
+            Time.timeScale = 1f;
+            RequiredRef.Validate(this);
+
+            if (!_playerConfig.IsValid())
+            {
+                Debug.LogError("EscapeGameController: PlayerConfig contains invalid values.", _playerConfig);
+            }
+            if (!_cameraConfig.IsValid())
+            {
+                Debug.LogError("EscapeGameController: CameraConfig contains invalid values.", _cameraConfig);
+            }
 
             _mainCamera = _orbitCamera.CameraTransform.GetComponent<Camera>();
-            _runState = new EscapeRunState(_sessionDeathCount);
+            if (_mainCamera == null)
+            {
+                throw new MissingReferenceException("EscapeGameController (" + name + "): OrbitCamera.CameraTransform requires a Camera component.");
+            }
+
+            bool startInLocker = _startLockerDoor != null;
+            _runState = new EscapeRunState(0, _playerConfig.StepsHoldDuration, startInLocker);
 
             int doorCount = _ventDoors != null ? _ventDoors.Length : 0;
-            int total = doorCount + (_stepsButton != null ? 1 : 0);
+            int total = doorCount + (_stepsButton != null ? 1 : 0) + (_startLockerDoor != null ? 1 : 0);
             _allInteractables = new IInteractable[total];
+            int idx = 0;
+
             for (int i = 0; i < doorCount; i++)
             {
-                _allInteractables[i] = _ventDoors[i];
+                _allInteractables[idx++] = _ventDoors[i];
                 if (_ventDoors[i] != null)
                 {
                     _ventDoors[i].Configure(_playerConfig.DoorSlideDuration);
@@ -91,73 +114,29 @@ namespace Escape.Flow
             }
             if (_stepsButton != null)
             {
-                _allInteractables[doorCount] = _stepsButton;
+                _allInteractables[idx++] = _stepsButton;
                 _stepsButton.Configure(_playerConfig.StepExtendDuration, _playerConfig.StepExtendStagger);
+            }
+            if (_startLockerDoor != null)
+            {
+                _allInteractables[idx] = _startLockerDoor;
+                _startLockerDoor.Configure(_playerConfig.DoorSlideDuration);
             }
         }
 
         private void OnEnable()
         {
-            _hudView.ResetRequested += HandleResetRequested;
-            _hudView.InteractRequested += HandleInteractRequested;
-
-            if (_ventDoors != null)
-            {
-                for (int i = 0; i < _ventDoors.Length; i++)
-                {
-                    if (_ventDoors[i] != null) _ventDoors[i].Opened += HandleDoorOpened;
-                }
-            }
-            if (_stepsButton != null) _stepsButton.Pressed += HandleButtonPressed;
-            if (_killVolumes != null)
-            {
-                for (int i = 0; i < _killVolumes.Length; i++)
-                {
-                    if (_killVolumes[i] != null) _killVolumes[i].Triggered += HandleKillTriggered;
-                }
-            }
-            if (_spikeTraps != null)
-            {
-                for (int i = 0; i < _spikeTraps.Length; i++)
-                {
-                    if (_spikeTraps[i] != null) _spikeTraps[i].Triggered += HandleKillTriggered;
-                }
-            }
-            if (_room2EntryTrigger != null) _room2EntryTrigger.Entered += HandleEnteredRoom2;
-            if (_exitVolume != null) _exitVolume.Reached += HandleExitReached;
+            BindEvents(true);
         }
 
         private void OnDisable()
         {
-            if (_hudView != null)
-            {
-                _hudView.ResetRequested -= HandleResetRequested;
-                _hudView.InteractRequested -= HandleInteractRequested;
-            }
-            if (_ventDoors != null)
-            {
-                for (int i = 0; i < _ventDoors.Length; i++)
-                {
-                    if (_ventDoors[i] != null) _ventDoors[i].Opened -= HandleDoorOpened;
-                }
-            }
-            if (_stepsButton != null) _stepsButton.Pressed -= HandleButtonPressed;
-            if (_killVolumes != null)
-            {
-                for (int i = 0; i < _killVolumes.Length; i++)
-                {
-                    if (_killVolumes[i] != null) _killVolumes[i].Triggered -= HandleKillTriggered;
-                }
-            }
-            if (_spikeTraps != null)
-            {
-                for (int i = 0; i < _spikeTraps.Length; i++)
-                {
-                    if (_spikeTraps[i] != null) _spikeTraps[i].Triggered -= HandleKillTriggered;
-                }
-            }
-            if (_room2EntryTrigger != null) _room2EntryTrigger.Entered -= HandleEnteredRoom2;
-            if (_exitVolume != null) _exitVolume.Reached -= HandleExitReached;
+            BindEvents(false);
+        }
+
+        private void OnDestroy()
+        {
+            Time.timeScale = 1f;
         }
 
         private void Start()
@@ -166,6 +145,121 @@ namespace Escape.Flow
             _playerMotor.Initialize(_playerConfig, _orbitCamera.CameraTransform);
             _playerInteractor.Initialize(_playerConfig, _allInteractables);
 
+            ResetLevelActors();
+
+            _runState.Reset(keepDeathCount: false);
+            DrainAndPresentEvents();
+            _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
+            _hudView.SetPauseButtonVisible(true);
+        }
+
+        private void Update()
+        {
+            if (_runState == null)
+            {
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape) && !_orbitCamera.IsSpectatorActive)
+            {
+                TogglePause();
+            }
+
+            if (_runState.Phase != RunPhase.Paused)
+            {
+                _runState.Tick(Time.deltaTime);
+                _playerAnimator.SetLocomotion(_playerMotor.HorizontalSpeedNormalized, _playerMotor.IsGrounded);
+                _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
+                _hudView.SetStepsCountdown(_runState.StepsExtended && _runState.Phase == RunPhase.Playing, _runState.StepsRemainingSeconds);
+                UpdateInteractPrompt();
+            }
+
+            DrainAndPresentEvents();
+        }
+
+        private void BindEvents(bool subscribe)
+        {
+            if (_hudView != null)
+            {
+                if (subscribe)
+                {
+                    _hudView.ResetRequested += HandleResetRequested;
+                    _hudView.RespawnAtCheckpointRequested += HandleRespawnAtCheckpointRequested;
+                    _hudView.InteractRequested += HandleInteractRequested;
+                    _hudView.PauseRequested += HandlePauseRequested;
+                    _hudView.ResumeRequested += HandleResumeRequested;
+                }
+                else
+                {
+                    _hudView.ResetRequested -= HandleResetRequested;
+                    _hudView.RespawnAtCheckpointRequested -= HandleRespawnAtCheckpointRequested;
+                    _hudView.InteractRequested -= HandleInteractRequested;
+                    _hudView.PauseRequested -= HandlePauseRequested;
+                    _hudView.ResumeRequested -= HandleResumeRequested;
+                }
+            }
+
+            if (_ventDoors != null)
+            {
+                for (int i = 0; i < _ventDoors.Length; i++)
+                {
+                    if (_ventDoors[i] == null) continue;
+                    if (subscribe) _ventDoors[i].Opened += HandleDoorOpened;
+                    else _ventDoors[i].Opened -= HandleDoorOpened;
+                }
+            }
+
+            if (_stepsButton != null)
+            {
+                if (subscribe) _stepsButton.Pressed += HandleButtonPressed;
+                else _stepsButton.Pressed -= HandleButtonPressed;
+            }
+
+            if (_startLockerDoor != null)
+            {
+                if (subscribe) _startLockerDoor.Opened += HandleLockerOpened;
+                else _startLockerDoor.Opened -= HandleLockerOpened;
+            }
+
+            if (_killVolumes != null)
+            {
+                for (int i = 0; i < _killVolumes.Length; i++)
+                {
+                    if (_killVolumes[i] == null) continue;
+                    if (subscribe) _killVolumes[i].Triggered += HandleKillTriggered;
+                    else _killVolumes[i].Triggered -= HandleKillTriggered;
+                }
+            }
+
+            if (_spikeTraps != null)
+            {
+                for (int i = 0; i < _spikeTraps.Length; i++)
+                {
+                    if (_spikeTraps[i] == null) continue;
+                    if (subscribe) _spikeTraps[i].Triggered += HandleKillTriggered;
+                    else _spikeTraps[i].Triggered -= HandleKillTriggered;
+                }
+            }
+
+            if (_exitVolume != null)
+            {
+                if (subscribe) _exitVolume.Reached += HandleExitReached;
+                else _exitVolume.Reached -= HandleExitReached;
+            }
+
+            if (_checkpoints != null)
+            {
+                for (int i = 0; i < _checkpoints.Length; i++)
+                {
+                    if (_checkpoints[i] == null) continue;
+                    if (subscribe) _checkpoints[i].Reached += HandleCheckpointReached;
+                    else _checkpoints[i].Reached -= HandleCheckpointReached;
+                }
+            }
+        }
+
+        private void ResetLevelActors()
+        {
             if (_ventDoors != null)
             {
                 for (int i = 0; i < _ventDoors.Length; i++)
@@ -176,6 +270,10 @@ namespace Escape.Flow
             if (_stepsButton != null)
             {
                 _stepsButton.ResetButton();
+            }
+            if (_startLockerDoor != null)
+            {
+                _startLockerDoor.ResetClosed();
             }
             if (_spikeTraps != null)
             {
@@ -190,91 +288,126 @@ namespace Escape.Flow
                     }
                 }
             }
-
-            _runState.Reset(keepDeathCount: true);
-            DrainAndPresentEvents();
-            _hudView.SetObjective(_runState.CurrentObjective);
-            _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
+            if (_checkpoints != null)
+            {
+                for (int i = 0; i < _checkpoints.Length; i++)
+                {
+                    if (_checkpoints[i] != null) _checkpoints[i].ResetVisual();
+                }
+            }
         }
 
-        private void Update()
+        private void UpdateInteractPrompt()
         {
-            if (_runState == null)
-            {
-                return;
-            }
-
-            _runState.Tick(Time.deltaTime);
-            _playerAnimator.SetLocomotion(_playerMotor.HorizontalSpeedNormalized, _playerMotor.IsGrounded);
-            _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
-
             if (_runState.Phase == RunPhase.Playing)
             {
                 IInteractable target = _playerInteractor.CurrentTarget;
                 if (target != null && target.CanInteract)
                 {
                     _hudView.ShowInteractPrompt(target.PromptLabel, target.PromptWorldPosition, _mainCamera);
+                    return;
                 }
-                else
-                {
-                    _hudView.HideInteractPromptImmediate();
-                }
-            }
-            else
-            {
-                _hudView.HideInteractPromptImmediate();
             }
 
-            DrainAndPresentEvents();
+            _hudView.HideInteractPromptImmediate();
+        }
+
+        private void TogglePause()
+        {
+            if (_runState.Phase == RunPhase.Playing)
+            {
+                _runState.TryPause();
+            }
+            else if (_runState.Phase == RunPhase.Paused)
+            {
+                _runState.TryResume();
+            }
+        }
+
+        private void HandlePauseRequested()
+        {
+            if (_runState != null)
+            {
+                TogglePause();
+            }
+        }
+
+        private void HandleResumeRequested()
+        {
+            if (_runState != null)
+            {
+                _runState.TryResume();
+            }
         }
 
         private void HandleInteractRequested()
         {
-            if (_runState.Phase != RunPhase.Playing)
+            if (_runState != null && _runState.Phase == RunPhase.Playing)
             {
-                return;
+                _playerInteractor.TryInteractCurrent();
             }
-
-            _playerInteractor.TryInteractCurrent();
         }
 
         private void HandleDoorOpened(VentDoor door)
         {
-            if (_runState.TryOpenDoor(door.Id))
+            if (_runState != null && door != null && _runState.TryOpenDoor(door.Id))
             {
                 _orbitCamera.TriggerShake(0.06f, 0.18f);
             }
         }
 
+        private void HandleLockerOpened(LockerDoor locker)
+        {
+            if (_runState != null && locker != null && _runState.TryOpenDoor(locker.Id))
+            {
+                _orbitCamera.TriggerShake(0.06f, 0.2f);
+            }
+        }
+
         private void HandleButtonPressed(StepsButton button)
         {
-            if (_runState.TryPressStepsButton())
+            if (_runState != null && button != null && _runState.TryPressStepsButton())
             {
                 _orbitCamera.TriggerShake(0.08f, 0.25f);
                 _orbitCamera.FocusTemporarily(button.FocusTargetPosition, _cameraConfig.GlanceDuration);
             }
         }
 
-        private void HandleEnteredRoom2()
-        {
-            _runState.NotifyEnteredRoom2();
-        }
-
         private void HandleKillTriggered(DeathCause cause)
         {
-            if (_runState.Kill(cause))
+            if (_runState != null)
             {
-                _sessionDeathCount = _runState.DeathCount;
+                _runState.Kill(cause);
             }
         }
 
         private void HandleExitReached()
         {
-            _runState.ReachExit();
+            if (_runState != null)
+            {
+                _runState.ReachExit();
+            }
+        }
+
+        private void HandleCheckpointReached(CheckpointZone checkpoint)
+        {
+            if (_runState != null && checkpoint != null)
+            {
+                _runState.TryActivateCheckpoint(checkpoint.Id, checkpoint.Order);
+            }
+        }
+
+        private void HandleRespawnAtCheckpointRequested()
+        {
+            if (_runState != null)
+            {
+                _runState.TryRespawnAtCheckpoint();
+            }
         }
 
         private void HandleResetRequested()
         {
+            Time.timeScale = 1f;
             SceneReloader.ReloadActiveScene();
         }
 
@@ -286,35 +419,134 @@ namespace Escape.Flow
                 EscapeEvent evt = _eventBuffer[i];
                 switch (evt.Type)
                 {
-                    case EscapeEventType.ObjectiveChanged:
-                        _hudView.SetObjective(evt.Objective);
+                    case EscapeEventType.RunPaused:
+                        SetGameplayPaused(true);
+                        _hudView.ShowPause(_runState.HasCheckpoint);
+                        break;
+                    case EscapeEventType.RunResumed:
+                        SetGameplayPaused(false);
+                        _hudView.HidePauseImmediate();
+                        break;
+                    case EscapeEventType.StepsRetracted:
+                        if (_stepsButton != null)
+                        {
+                            _stepsButton.RetractAndReset();
+                        }
+                        _hudView.SetStepsCountdown(false, 0f);
+                        break;
+                    case EscapeEventType.CheckpointReached:
+                        ActivateCheckpointVisual(evt.TargetId);
                         break;
                     case EscapeEventType.PlayerDied:
+                        PrepareEndOverlay();
                         _playerMotor.SetInputLocked(true);
                         _playerInteractor.SetScanningEnabled(false);
                         _playerAnimator.PlayDeath();
                         _orbitCamera.TriggerShake(0.22f, 0.35f);
-                        _hudView.ShowDeath(evt.DeathCause);
+                        _hudView.ShowDeath(evt.DeathCause, _runState.HasCheckpoint);
+                        break;
+                    case EscapeEventType.PlayerRespawned:
+                        RespawnAtCheckpointVisual(evt.TargetId);
                         break;
                     case EscapeEventType.PlayerEscaped:
+                        PrepareEndOverlay();
                         _playerMotor.SetInputLocked(true);
                         _playerInteractor.SetScanningEnabled(false);
-                        _hudView.SetObjective(EscapeObjective.Escaped);
-                        _hudView.ShowWin(_runState.ElapsedSeconds, _runState.DeathCount);
+                        PresentWin();
                         break;
                 }
             }
         }
 
-        private void ValidateReferences()
+        private void SetGameplayPaused(bool paused)
         {
-            if (_playerConfig == null) throw new MissingReferenceException("EscapeGameController: _playerConfig is required.");
-            if (_cameraConfig == null) throw new MissingReferenceException("EscapeGameController: _cameraConfig is required.");
-            if (_playerMotor == null) throw new MissingReferenceException("EscapeGameController: _playerMotor is required.");
-            if (_playerAnimator == null) throw new MissingReferenceException("EscapeGameController: _playerAnimator is required.");
-            if (_playerInteractor == null) throw new MissingReferenceException("EscapeGameController: _playerInteractor is required.");
-            if (_orbitCamera == null) throw new MissingReferenceException("EscapeGameController: _orbitCamera is required.");
-            if (_hudView == null) throw new MissingReferenceException("EscapeGameController: _hudView is required.");
+            Time.timeScale = paused ? 0f : 1f;
+            _playerMotor.SetInputLocked(paused);
+            _playerInteractor.SetScanningEnabled(!paused);
+            _orbitCamera.SetInputLocked(paused);
+        }
+
+        private void PrepareEndOverlay()
+        {
+            Time.timeScale = 1f;
+            _hudView.HidePauseImmediate();
+            _hudView.SetPauseButtonVisible(false);
+            _orbitCamera.SetInputLocked(false);
+        }
+
+        private void ActivateCheckpointVisual(string checkpointId)
+        {
+            CheckpointZone reachedCp = FindCheckpointById(checkpointId);
+            if (reachedCp == null)
+            {
+                return;
+            }
+
+            if (_checkpoints != null)
+            {
+                for (int i = 0; i < _checkpoints.Length; i++)
+                {
+                    CheckpointZone other = _checkpoints[i];
+                    if (other != null && other != reachedCp && other.IsCurrentRespawn)
+                    {
+                        other.SetCurrentRespawn(false);
+                    }
+                }
+            }
+
+            reachedCp.SetActivated(true, animate: true);
+            _hudView.ShowCheckpointReached(reachedCp.DisplayName);
+        }
+
+        private void RespawnAtCheckpointVisual(string checkpointId)
+        {
+            CheckpointZone respawnCp = FindCheckpointById(checkpointId);
+            if (respawnCp == null)
+            {
+                return;
+            }
+
+            Time.timeScale = 1f;
+            _hudView.HidePauseImmediate();
+            _hudView.HideDeathImmediate();
+            _hudView.SetPauseButtonVisible(true);
+            _orbitCamera.SetInputLocked(false);
+            _playerMotor.TeleportTo(respawnCp.SpawnPosition, respawnCp.SpawnRotation);
+            _playerAnimator.ResetToIdle();
+            _orbitCamera.SnapBehindTarget();
+            _playerInteractor.SetScanningEnabled(true);
+            _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
+        }
+
+        private void PresentWin()
+        {
+            float previousBest = PlayerPrefs.GetFloat(BestTimePrefsKey, 0f);
+            bool isNewBest = BestTimeEvaluator.TryUpdateBestTime(previousBest, _runState.ElapsedSeconds, out float bestSeconds);
+            if (isNewBest)
+            {
+                PlayerPrefs.SetFloat(BestTimePrefsKey, bestSeconds);
+                PlayerPrefs.Save();
+            }
+
+            _hudView.ShowWin(_runState.ElapsedSeconds, _runState.DeathCount, bestSeconds, isNewBest);
+        }
+
+        private CheckpointZone FindCheckpointById(string checkpointId)
+        {
+            if (_checkpoints == null || string.IsNullOrEmpty(checkpointId))
+            {
+                return null;
+            }
+
+            for (int i = 0; i < _checkpoints.Length; i++)
+            {
+                if (_checkpoints[i] != null && _checkpoints[i].Id == checkpointId)
+                {
+                    return _checkpoints[i];
+                }
+            }
+
+            return null;
         }
     }
 }

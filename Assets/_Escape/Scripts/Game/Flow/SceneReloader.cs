@@ -7,7 +7,7 @@ using UnityEditor.SceneManagement;
 namespace Escape.Flow
 {
     /// <summary>
-    /// Reloads the active scene cleanly, with an Editor fallback when not listed in Build Settings.
+    /// Reloads the active scene cleanly in builds and the Editor.
     /// </summary>
     public static class SceneReloader
     {

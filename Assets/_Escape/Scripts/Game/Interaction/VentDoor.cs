@@ -1,29 +1,30 @@
 using System;
 using DG.Tweening;
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.Interaction
 {
     /// <summary>
-    /// Vent door that starts closed and slides open via local translation when interacted with.
+    /// Sliding vent door opened by player interaction.
     /// </summary>
     public class VentDoor : MonoBehaviour, IInteractable
     {
-        private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
-
         [Tooltip("Unique identifier reported to run rules.")]
         [SerializeField] private string _doorId = "vent_door";
 
         [Tooltip("Prompt label shown on the interaction button.")]
         [SerializeField] private string _promptLabel = "Open Vent";
 
-        [Tooltip("Visual transform translated when opening (keeps 2.fbx origin pivots safe).")]
+        [Tooltip("Visual transform translated when opening.")]
+        [RequiredField]
         [SerializeField] private Transform _doorVisual;
 
         [Tooltip("Renderer highlighted when the player enters range.")]
         [SerializeField] private Renderer _doorRenderer;
 
         [Tooltip("Blocking collider disabled once the door opens.")]
+        [RequiredField]
         [SerializeField] private Collider _blockingCollider;
 
         [Tooltip("World anchor where the floating UI prompt attaches.")]
@@ -32,7 +33,7 @@ namespace Escape.Interaction
         [Tooltip("Local translation offset applied when opening.")]
         [SerializeField] private Vector3 _slideLocalOffset = new Vector3(0f, 2.65f, 0f);
 
-        [Tooltip("Duration of the slide-open tween (overridden by config when initialized).")]
+        [Tooltip("Duration of the slide-open tween (seconds).")]
         [Min(0.05f)]
         [SerializeField] private float _slideDuration = 0.55f;
 
@@ -41,9 +42,8 @@ namespace Escape.Interaction
 
         private Vector3 _closedLocalPosition;
         private bool _isOpen;
-        private bool _isHighlighted;
         private Tween _openTween;
-        private MaterialPropertyBlock _propBlock;
+        private RimHighlighter _highlighter;
 
         public event Action<VentDoor> Opened;
 
@@ -55,26 +55,15 @@ namespace Escape.Interaction
 
         private void Awake()
         {
-            if (_doorVisual == null)
-            {
-                throw new MissingReferenceException("VentDoor: _doorVisual is required on " + name);
-            }
-            if (_blockingCollider == null)
-            {
-                throw new MissingReferenceException("VentDoor: _blockingCollider is required on " + name);
-            }
-
+            RequiredRef.Validate(this);
             _closedLocalPosition = _doorVisual.localPosition;
-            _propBlock = new MaterialPropertyBlock();
+            _highlighter = new RimHighlighter(_doorRenderer, _highlightRimColor);
             ResetClosed();
         }
 
         private void OnDisable()
         {
-            if (_openTween != null && _openTween.IsActive())
-            {
-                _openTween.Kill();
-            }
+            TweenUtility.Kill(ref _openTween);
         }
 
         public void Configure(float slideDuration)
@@ -87,11 +76,7 @@ namespace Escape.Interaction
 
         public void ResetClosed()
         {
-            if (_openTween != null && _openTween.IsActive())
-            {
-                _openTween.Kill();
-            }
-
+            TweenUtility.Kill(ref _openTween);
             _isOpen = false;
             _doorVisual.localPosition = _closedLocalPosition;
             _blockingCollider.enabled = true;
@@ -100,23 +85,7 @@ namespace Escape.Interaction
 
         public void SetHighlighted(bool highlighted)
         {
-            if (_isHighlighted == highlighted || _doorRenderer == null)
-            {
-                return;
-            }
-
-            _isHighlighted = highlighted;
-            if (highlighted)
-            {
-                _doorRenderer.GetPropertyBlock(_propBlock);
-                _propBlock.SetColor(RimColorId, _highlightRimColor);
-                _doorRenderer.SetPropertyBlock(_propBlock);
-            }
-            else
-            {
-                _propBlock.Clear();
-                _doorRenderer.SetPropertyBlock(_propBlock);
-            }
+            _highlighter?.SetHighlighted(highlighted);
         }
 
         public void Interact()
@@ -130,11 +99,7 @@ namespace Escape.Interaction
             _blockingCollider.enabled = false;
             SetHighlighted(false);
 
-            if (_openTween != null && _openTween.IsActive())
-            {
-                _openTween.Kill();
-            }
-
+            TweenUtility.Kill(ref _openTween);
             _openTween = _doorVisual
                 .DOLocalMove(_closedLocalPosition + _slideLocalOffset, _slideDuration)
                 .SetEase(Ease.OutBack);

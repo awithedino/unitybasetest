@@ -1,9 +1,10 @@
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.Player
 {
     /// <summary>
-    /// Drives Char9's Animator parameters and hides renderers if the camera pinches too close in vents.
+    /// Drives Char9 Animator parameters and hides renderers near walls.
     /// </summary>
     public class PlayerAnimatorView : MonoBehaviour
     {
@@ -11,8 +12,10 @@ namespace Escape.Player
         private static readonly int IsGroundedHash = Animator.StringToHash("IsGrounded");
         private static readonly int InteractHash = Animator.StringToHash("Interact");
         private static readonly int DeathHash = Animator.StringToHash("Death");
+        private static readonly int IdleStateHash = Animator.StringToHash("Idle");
 
         [Tooltip("Animator on Char9's Visual hierarchy.")]
+        [RequiredField]
         [SerializeField] private Animator _animator;
 
         [Tooltip("Character renderers hidden when the camera pinches below fade distance.")]
@@ -22,10 +25,7 @@ namespace Escape.Player
 
         private void Awake()
         {
-            if (_animator == null)
-            {
-                throw new MissingReferenceException("PlayerAnimatorView: _animator is required on " + name);
-            }
+            RequiredRef.Validate(this);
         }
 
         public void SetLocomotion(float speedNormalized, bool isGrounded)
@@ -44,6 +44,17 @@ namespace Escape.Player
             _animator.SetFloat(SpeedHash, 0f);
             _animator.SetBool(IsGroundedHash, true);
             _animator.SetTrigger(DeathHash);
+        }
+
+        public void ResetToIdle()
+        {
+            _animator.ResetTrigger(DeathHash);
+            _animator.ResetTrigger(InteractHash);
+            _animator.SetFloat(SpeedHash, 0f);
+            _animator.SetBool(IsGroundedHash, true);
+            _animator.Play(IdleStateHash, 0, 0f);
+            _animator.Update(0f);
+            SetRenderersVisible(true);
         }
 
         public void SetRenderersVisible(bool visible)

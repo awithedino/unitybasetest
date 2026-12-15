@@ -1,10 +1,11 @@
+using Escape.Validation;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace Escape.Dev
 {
     /// <summary>
-    /// Minecraft-style no-clip first-person spectator camera for inspecting level geometry and lighting.
+    /// No-clip spectator camera toggled with F1 for scene inspection.
     /// </summary>
     public class SpectatorCameraController : MonoBehaviour
     {
@@ -15,6 +16,7 @@ namespace Escape.Dev
 
         [Header("References")]
         [Tooltip("Camera transform driven by spectator movement and mouse look.")]
+        [RequiredField]
         [SerializeField] private Transform _cameraTransform;
 
         [Tooltip("Optional player transform used as an eye-height snap target (R key).")]
@@ -88,10 +90,7 @@ namespace Escape.Dev
 
         private void Awake()
         {
-            if (_cameraTransform == null)
-            {
-                throw new MissingReferenceException("SpectatorCameraController: _cameraTransform is required.");
-            }
+            RequiredRef.Validate(this);
 
             _savedLocalPosition = _cameraTransform.localPosition;
             _savedLocalRotation = _cameraTransform.localRotation;

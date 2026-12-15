@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Escape.World
 {
     /// <summary>
-    /// Exit trigger at the end of Room 2's vent that completes the run.
+    /// Exit trigger that completes the run.
     /// </summary>
     public class ExitVolume : MonoBehaviour
     {
@@ -12,17 +12,9 @@ namespace Escape.World
 
         private void OnTriggerEnter(Collider other)
         {
-            if (other == null)
+            if (PlayerColliderUtility.IsPlayer(other) && Reached != null)
             {
-                return;
-            }
-
-            if (other.CompareTag("Player") || other.GetComponent<CharacterController>() != null)
-            {
-                if (Reached != null)
-                {
-                    Reached.Invoke();
-                }
+                Reached.Invoke();
             }
         }
     }

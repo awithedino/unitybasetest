@@ -1,16 +1,15 @@
 using System;
 using DG.Tweening;
+using Escape.Validation;
 using UnityEngine;
 
 namespace Escape.Interaction
 {
     /// <summary>
-    /// Room 2 wall button that flips red to green and extends the wall platform steps.
+    /// Wall button in Room 2 that extends and re-arms the retractable steps.
     /// </summary>
     public class StepsButton : MonoBehaviour, IInteractable
     {
-        private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
-
         [Tooltip("Interactable ID reported to run rules.")]
         [SerializeField] private string _buttonId = "room2_button";
 
@@ -18,6 +17,7 @@ namespace Escape.Interaction
         [SerializeField] private string _promptLabel = "Extend Steps";
 
         [Tooltip("Visual transform depressed when activated.")]
+        [RequiredField]
         [SerializeField] private Transform _buttonVisual;
 
         [Tooltip("Renderer switched from locked to active material when pressed.")]
@@ -39,6 +39,7 @@ namespace Escape.Interaction
         [SerializeField] private Transform _cameraFocusTarget;
 
         [Tooltip("Retractable steps controller triggered by this button.")]
+        [RequiredField]
         [SerializeField] private RetractableSteps _retractableSteps;
 
         [Tooltip("Local translation offset applied to depress the button.")]
@@ -51,11 +52,10 @@ namespace Escape.Interaction
         private Material _initialMaterial;
         private Color _initialLightColor;
         private bool _isPressed;
-        private bool _isHighlighted;
         private float _extendDuration = 0.45f;
         private float _extendStagger = 0.14f;
         private Tween _pressTween;
-        private MaterialPropertyBlock _propBlock;
+        private RimHighlighter _highlighter;
 
         public event Action<StepsButton> Pressed;
 
@@ -67,15 +67,7 @@ namespace Escape.Interaction
 
         private void Awake()
         {
-            if (_buttonVisual == null)
-            {
-                throw new MissingReferenceException("StepsButton: _buttonVisual is required on " + name);
-            }
-            if (_retractableSteps == null)
-            {
-                throw new MissingReferenceException("StepsButton: _retractableSteps is required on " + name);
-            }
-
+            RequiredRef.Validate(this);
             _initialLocalPos = _buttonVisual.localPosition;
             if (_buttonRenderer != null)
             {
@@ -85,16 +77,13 @@ namespace Escape.Interaction
             {
                 _initialLightColor = _beaconLight.color;
             }
-            _propBlock = new MaterialPropertyBlock();
+            _highlighter = new RimHighlighter(_buttonRenderer, _highlightRimColor);
             ResetButton();
         }
 
         private void OnDisable()
         {
-            if (_pressTween != null && _pressTween.IsActive())
-            {
-                _pressTween.Kill();
-            }
+            TweenUtility.Kill(ref _pressTween);
         }
 
         public void Configure(float extendDuration, float extendStagger)
@@ -111,44 +100,25 @@ namespace Escape.Interaction
 
         public void ResetButton()
         {
-            if (_pressTween != null && _pressTween.IsActive())
-            {
-                _pressTween.Kill();
-            }
-
-            _isPressed = false;
+            TweenUtility.Kill(ref _pressTween);
+            ApplyReadyState();
             _buttonVisual.localPosition = _initialLocalPos;
-            if (_buttonRenderer != null && _initialMaterial != null)
-            {
-                _buttonRenderer.sharedMaterial = _initialMaterial;
-            }
-            if (_beaconLight != null)
-            {
-                _beaconLight.color = _initialLightColor;
-            }
-            SetHighlighted(false);
             _retractableSteps.ResetRetracted();
+        }
+
+        public void RetractAndReset()
+        {
+            TweenUtility.Kill(ref _pressTween);
+            ApplyReadyState();
+            _pressTween = _buttonVisual
+                .DOLocalMove(_initialLocalPos, 0.2f)
+                .SetEase(Ease.OutQuad);
+            _retractableSteps.RetractAll(_extendDuration, _extendStagger);
         }
 
         public void SetHighlighted(bool highlighted)
         {
-            if (_isHighlighted == highlighted || _buttonRenderer == null)
-            {
-                return;
-            }
-
-            _isHighlighted = highlighted;
-            if (highlighted)
-            {
-                _buttonRenderer.GetPropertyBlock(_propBlock);
-                _propBlock.SetColor(RimColorId, _highlightRimColor);
-                _buttonRenderer.SetPropertyBlock(_propBlock);
-            }
-            else
-            {
-                _propBlock.Clear();
-                _buttonRenderer.SetPropertyBlock(_propBlock);
-            }
+            _highlighter?.SetHighlighted(highlighted);
         }
 
         public void Interact()
@@ -161,29 +131,36 @@ namespace Escape.Interaction
             _isPressed = true;
             SetHighlighted(false);
 
-            if (_pressTween != null && _pressTween.IsActive())
-            {
-                _pressTween.Kill();
-            }
-
+            TweenUtility.Kill(ref _pressTween);
             _pressTween = _buttonVisual
                 .DOLocalMove(_initialLocalPos + _depressLocalOffset, 0.16f)
                 .SetEase(Ease.OutQuad);
 
-            if (_buttonRenderer != null && _activeMaterial != null)
-            {
-                _buttonRenderer.sharedMaterial = _activeMaterial;
-            }
-            if (_beaconLight != null)
-            {
-                _beaconLight.color = _activeLightColor;
-            }
-
+            ApplyIndicatorState(_activeMaterial, _activeLightColor);
             _retractableSteps.ExtendAll(_extendDuration, _extendStagger);
 
             if (Pressed != null)
             {
                 Pressed.Invoke(this);
+            }
+        }
+
+        private void ApplyReadyState()
+        {
+            _isPressed = false;
+            ApplyIndicatorState(_initialMaterial, _initialLightColor);
+            SetHighlighted(false);
+        }
+
+        private void ApplyIndicatorState(Material mat, Color lightColor)
+        {
+            if (_buttonRenderer != null && mat != null)
+            {
+                _buttonRenderer.sharedMaterial = mat;
+            }
+            if (_beaconLight != null)
+            {
+                _beaconLight.color = lightColor;
             }
         }
     }
