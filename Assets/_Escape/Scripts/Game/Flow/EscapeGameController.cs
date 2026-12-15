@@ -17,6 +17,7 @@ namespace Escape.Flow
     public class EscapeGameController : MonoBehaviour
     {
         private const string BestTimePrefsKey = "Escape_BestTimeSeconds";
+        private const float RespawnHazardGraceSeconds = 0.25f;
 
         [Header("Config")]
         [Tooltip("Player movement, jump, interaction, and trap timing config.")]
@@ -70,10 +71,15 @@ namespace Escape.Flow
         [Tooltip("Starting locker door in Room 1 that the player opens to begin.")]
         [SerializeField] private LockerDoor _startLockerDoor;
 
+        [Tooltip("Optional Room 1 camera viewpoint shown behind the Win screen.")]
+        [SerializeField] private Transform _winCameraViewpoint;
+
         private EscapeRunState _runState;
         private readonly List<EscapeEvent> _eventBuffer = new List<EscapeEvent>(8);
         private IInteractable[] _allInteractables;
         private Camera _mainCamera;
+        private bool _isRestarting;
+        private float _respawnGraceRemaining;
 
         private void Awake()
         {
@@ -151,11 +157,15 @@ namespace Escape.Flow
             DrainAndPresentEvents();
             _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
             _hudView.SetPauseButtonVisible(true);
+            if (_startLockerDoor == null)
+            {
+                _hudView.ScheduleControlsHintFadeOut();
+            }
         }
 
         private void Update()
         {
-            if (_runState == null)
+            if (_runState == null || _isRestarting)
             {
                 return;
             }
@@ -167,6 +177,11 @@ namespace Escape.Flow
 
             if (_runState.Phase != RunPhase.Paused)
             {
+                if (_respawnGraceRemaining > 0f)
+                {
+                    _respawnGraceRemaining = Mathf.Max(0f, _respawnGraceRemaining - Mathf.Min(Time.deltaTime, 0.05f));
+                }
+
                 _runState.Tick(Time.deltaTime);
                 _playerAnimator.SetLocomotion(_playerMotor.HorizontalSpeedNormalized, _playerMotor.IsGrounded);
                 _hudView.SetStats(_runState.ElapsedSeconds, _runState.DeathCount);
@@ -188,6 +203,7 @@ namespace Escape.Flow
                     _hudView.InteractRequested += HandleInteractRequested;
                     _hudView.PauseRequested += HandlePauseRequested;
                     _hudView.ResumeRequested += HandleResumeRequested;
+                    _hudView.ExitRequested += HandleExitRequested;
                 }
                 else
                 {
@@ -196,6 +212,7 @@ namespace Escape.Flow
                     _hudView.InteractRequested -= HandleInteractRequested;
                     _hudView.PauseRequested -= HandlePauseRequested;
                     _hudView.ResumeRequested -= HandleResumeRequested;
+                    _hudView.ExitRequested -= HandleExitRequested;
                 }
             }
 
@@ -326,7 +343,7 @@ namespace Escape.Flow
 
         private void HandlePauseRequested()
         {
-            if (_runState != null)
+            if (_runState != null && !_isRestarting)
             {
                 TogglePause();
             }
@@ -334,7 +351,7 @@ namespace Escape.Flow
 
         private void HandleResumeRequested()
         {
-            if (_runState != null)
+            if (_runState != null && !_isRestarting)
             {
                 _runState.TryResume();
             }
@@ -342,7 +359,7 @@ namespace Escape.Flow
 
         private void HandleInteractRequested()
         {
-            if (_runState != null && _runState.Phase == RunPhase.Playing)
+            if (_runState != null && !_isRestarting && _runState.Phase == RunPhase.Playing)
             {
                 _playerInteractor.TryInteractCurrent();
             }
@@ -361,6 +378,7 @@ namespace Escape.Flow
             if (_runState != null && locker != null && _runState.TryOpenDoor(locker.Id))
             {
                 _orbitCamera.TriggerShake(0.06f, 0.2f);
+                _hudView.ScheduleControlsHintFadeOut();
             }
         }
 
@@ -375,7 +393,7 @@ namespace Escape.Flow
 
         private void HandleKillTriggered(DeathCause cause)
         {
-            if (_runState != null)
+            if (_runState != null && !_isRestarting && _respawnGraceRemaining <= 0f)
             {
                 _runState.Kill(cause);
             }
@@ -383,7 +401,7 @@ namespace Escape.Flow
 
         private void HandleExitReached()
         {
-            if (_runState != null)
+            if (_runState != null && !_isRestarting)
             {
                 _runState.ReachExit();
             }
@@ -399,15 +417,47 @@ namespace Escape.Flow
 
         private void HandleRespawnAtCheckpointRequested()
         {
-            if (_runState != null)
+            if (_runState != null && !_isRestarting && _runState.TryRespawnAtCheckpoint())
             {
-                _runState.TryRespawnAtCheckpoint();
+                _respawnGraceRemaining = RespawnHazardGraceSeconds;
+                DrainAndPresentEvents();
             }
         }
 
         private void HandleResetRequested()
         {
+            if (_isRestarting)
+            {
+                return;
+            }
+
+            _isRestarting = true;
+            _playerMotor.SetInputLocked(true);
+            _playerInteractor.SetScanningEnabled(false);
+            _orbitCamera.SetInputLocked(true);
+            _hudView.HideInteractPromptImmediate();
+            _hudView.PlayShutterClose(CompleteSceneReload);
+        }
+
+        private void HandleExitRequested()
+        {
+            if (_isRestarting)
+            {
+                return;
+            }
+
             Time.timeScale = 1f;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        private void CompleteSceneReload()
+        {
+            Time.timeScale = 1f;
+            SceneReloader.MarkPendingShutterOpen();
             SceneReloader.ReloadActiveScene();
         }
 
@@ -520,6 +570,11 @@ namespace Escape.Flow
 
         private void PresentWin()
         {
+            if (_winCameraViewpoint != null)
+            {
+                _orbitCamera.EnterShowcaseView(_winCameraViewpoint.position, _winCameraViewpoint.rotation);
+            }
+
             float previousBest = PlayerPrefs.GetFloat(BestTimePrefsKey, 0f);
             bool isNewBest = BestTimeEvaluator.TryUpdateBestTime(previousBest, _runState.ElapsedSeconds, out float bestSeconds);
             if (isNewBest)

@@ -1,6 +1,7 @@
 using System;
 using DG.Tweening;
 using Escape.Core;
+using Escape.Flow;
 using Escape.Validation;
 using TMPro;
 using UnityEngine;
@@ -35,6 +36,14 @@ namespace Escape.UI
         [Tooltip("Top-right Pause button.")]
         [RequiredField]
         [SerializeField] private Button _pauseButton;
+
+        [Tooltip("Top-right Restart button.")]
+        [RequiredField]
+        [SerializeField] private Button _hudResetButton;
+
+        [Tooltip("Full-screen camera shutter transition overlay.")]
+        [RequiredField]
+        [SerializeField] private CameraShutterOverlay _shutterOverlay;
 
         [Tooltip("Optional top-center pill shown while Room 2 steps are counting down.")]
         [SerializeField] private GameObject _stepsCountdownRoot;
@@ -75,6 +84,10 @@ namespace Escape.UI
         [Tooltip("Restart from start button on the Pause panel.")]
         [RequiredField]
         [SerializeField] private Button _pauseResetButton;
+
+        [Tooltip("Exit game button on the Pause panel.")]
+        [RequiredField]
+        [SerializeField] private Button _pauseExitButton;
 
         [Header("Feedback & End Panels")]
         [Tooltip("Full-screen red flash image shown briefly on death.")]
@@ -118,6 +131,20 @@ namespace Escape.UI
         [RequiredField]
         [SerializeField] private Button _winResetButton;
 
+        [Header("One-Time Controls Hint")]
+        [Tooltip("Controls banner shown once at initial launch.")]
+        [SerializeField] private CanvasGroup _controlsHintPanel;
+
+        [Tooltip("Seconds to hold controls hint after starting locker opens before fading.")]
+        [Min(0f)]
+        [SerializeField] private float _controlsHintHoldDuration = 3.5f;
+
+        [Tooltip("Seconds for the one-time controls hint fade-out.")]
+        [Min(0.05f)]
+        [SerializeField] private float _controlsHintFadeDuration = 0.5f;
+
+        private static bool _controlsHintDismissed;
+
         private Rect _lastSafeArea;
         private int _lastWholeSecond = -1;
         private int _lastDeathCount = -1;
@@ -128,12 +155,20 @@ namespace Escape.UI
         private Tween _flashTween;
         private Tween _panelTween;
         private Tween _toastTween;
+        private Tween _controlsHintTween;
 
         public event Action ResetRequested;
         public event Action RespawnAtCheckpointRequested;
         public event Action InteractRequested;
         public event Action PauseRequested;
         public event Action ResumeRequested;
+        public event Action ExitRequested;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _controlsHintDismissed = false;
+        }
 
         private void Awake()
         {
@@ -141,6 +176,16 @@ namespace Escape.UI
             HideEndPanelsImmediate();
             HideInteractPromptImmediate();
             ApplySafeAreaIfChanged();
+            InitializeControlsHint();
+
+            if (SceneReloader.ConsumePendingShutterOpen())
+            {
+                _shutterOverlay.PlayOpenFromClosed();
+            }
+            else
+            {
+                _shutterOverlay.HideImmediate();
+            }
         }
 
         private void OnEnable()
@@ -276,11 +321,45 @@ namespace Escape.UI
             {
                 _pauseButton.gameObject.SetActive(visible);
             }
+            if (_hudResetButton != null)
+            {
+                _hudResetButton.gameObject.SetActive(visible);
+            }
+        }
+
+        public void ScheduleControlsHintFadeOut()
+        {
+            if (_controlsHintPanel == null || _controlsHintDismissed || !_controlsHintPanel.gameObject.activeSelf)
+            {
+                return;
+            }
+
+            _controlsHintDismissed = true;
+            TweenUtility.Kill(ref _controlsHintTween);
+            _controlsHintTween = DOTween
+                .To(() => _controlsHintPanel.alpha, a => _controlsHintPanel.alpha = a, 0f, _controlsHintFadeDuration)
+                .SetDelay(_controlsHintHoldDuration)
+                .OnComplete(() => HideCanvasGroup(_controlsHintPanel));
+        }
+
+        public void PlayShutterClose(Action onClosed)
+        {
+            if (_shutterOverlay != null)
+            {
+                _shutterOverlay.PlayClose(onClosed);
+                return;
+            }
+
+            if (onClosed != null)
+            {
+                onClosed.Invoke();
+            }
         }
 
         public void ShowDeath(DeathCause cause, bool hasCheckpoint = false)
         {
             HideInteractPromptImmediate();
+            HideControlsHintImmediate();
             TriggerDamageFlash();
 
             _deathReasonText.text = cause == DeathCause.Trap
@@ -338,6 +417,7 @@ namespace Escape.UI
         public void ShowWin(float elapsedSeconds, int deaths, float bestSeconds, bool isNewBest)
         {
             HideInteractPromptImmediate();
+            HideControlsHintImmediate();
 
             _winSummaryText.text = string.Format("Time: {0}   |   Deaths: {1}", FormatWinTime(elapsedSeconds), deaths);
             _winBestTimeText.text = isNewBest
@@ -432,9 +512,11 @@ namespace Escape.UI
         private void BindButtons(bool subscribe)
         {
             BindButton(_pauseButton, HandlePauseClicked, subscribe);
+            BindButton(_hudResetButton, HandleResetClicked, subscribe);
             BindButton(_pauseResumeButton, HandleResumeClicked, subscribe);
             BindButton(_pauseCheckpointButton, HandleCheckpointClicked, subscribe);
             BindButton(_pauseResetButton, HandleResetClicked, subscribe);
+            BindButton(_pauseExitButton, HandleExitClicked, subscribe);
             BindButton(_deathResetButton, HandleResetClicked, subscribe);
             BindButton(_deathCheckpointButton, HandleCheckpointClicked, subscribe);
             BindButton(_winResetButton, HandleResetClicked, subscribe);
@@ -500,6 +582,14 @@ namespace Escape.UI
             }
         }
 
+        private void HandleExitClicked()
+        {
+            if (ExitRequested != null)
+            {
+                ExitRequested.Invoke();
+            }
+        }
+
         private void HandleResetClicked()
         {
             if (ResetRequested != null)
@@ -524,12 +614,39 @@ namespace Escape.UI
             }
         }
 
+        private void InitializeControlsHint()
+        {
+            if (_controlsHintPanel == null)
+            {
+                return;
+            }
+
+            if (_controlsHintDismissed)
+            {
+                HideCanvasGroup(_controlsHintPanel);
+                return;
+            }
+
+            _controlsHintPanel.gameObject.SetActive(true);
+            _controlsHintPanel.alpha = 1f;
+            _controlsHintPanel.interactable = false;
+            _controlsHintPanel.blocksRaycasts = false;
+        }
+
+        private void HideControlsHintImmediate()
+        {
+            TweenUtility.Kill(ref _controlsHintTween);
+            _controlsHintDismissed = true;
+            HideCanvasGroup(_controlsHintPanel);
+        }
+
         private void KillTweens()
         {
             TweenUtility.Kill(ref _promptTween);
             TweenUtility.Kill(ref _flashTween);
             TweenUtility.Kill(ref _panelTween);
             TweenUtility.Kill(ref _toastTween);
+            TweenUtility.Kill(ref _controlsHintTween);
         }
     }
 }

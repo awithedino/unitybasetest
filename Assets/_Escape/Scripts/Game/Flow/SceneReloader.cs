@@ -11,6 +11,31 @@ namespace Escape.Flow
     /// </summary>
     public static class SceneReloader
     {
+        private static bool _pendingShutterOpen;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _pendingShutterOpen = false;
+        }
+
+        public static void MarkPendingShutterOpen()
+        {
+            _pendingShutterOpen = true;
+        }
+
+        public static bool ConsumePendingShutterOpen()
+        {
+            bool pending = _pendingShutterOpen;
+            _pendingShutterOpen = false;
+            return pending;
+        }
+
+        public static void ClearPendingShutterOpen()
+        {
+            _pendingShutterOpen = false;
+        }
+
         public static void ReloadActiveScene()
         {
             Scene active = SceneManager.GetActiveScene();

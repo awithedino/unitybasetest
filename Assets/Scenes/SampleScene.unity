@@ -876,6 +876,10 @@ PrefabInstance:
       value: 
       objectReference: {fileID: 0}
     - target: {fileID: 2445295709327937957, guid: 884c330f55f943643a04d6c1e76f3e2a, type: 3}
+      propertyPath: _winCameraViewpoint
+      value: 
+      objectReference: {fileID: 4023805829844389263}
+    - target: {fileID: 2445295709327937957, guid: 884c330f55f943643a04d6c1e76f3e2a, type: 3}
       propertyPath: _ventDoors.Array.size
       value: 4
       objectReference: {fileID: 0}
@@ -1041,6 +1045,11 @@ PrefabInstance:
 --- !u!4 &4023805829844389262 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 5925742649489371492, guid: fae9f3f61006f7140a0909b9740a4de7, type: 3}
+  m_PrefabInstance: {fileID: 4023805829844389261}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &4023805829844389263 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1019012202454807293, guid: fae9f3f61006f7140a0909b9740a4de7, type: 3}
   m_PrefabInstance: {fileID: 4023805829844389261}
   m_PrefabAsset: {fileID: 0}
 --- !u!114 &4023805829844389264 stripped

@@ -707,6 +707,7 @@ Transform:
   - {fileID: 7962519912326720326}
   - {fileID: 7971204404726665707}
   - {fileID: 3576735087773354772}
+  - {fileID: 1019012202454807293}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1073315551244477008
@@ -4696,6 +4697,37 @@ MeshRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1 &5642099088200837895
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1019012202454807293}
+  m_Layer: 0
+  m_Name: WinCameraViewpoint
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1019012202454807293
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5642099088200837895}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0.025815465, y: 0.93873984, z: -0.072124004, w: 0.33600476}
+  m_LocalPosition: {x: -2.6, y: 4.9, z: 6}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 5925742649489371492}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &5646821193299541377
 GameObject:
   m_ObjectHideFlags: 0

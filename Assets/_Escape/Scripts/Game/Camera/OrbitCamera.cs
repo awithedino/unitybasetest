@@ -43,6 +43,13 @@ namespace Escape.CameraRig
         private float _shakeDuration;
         private float _shakeIntensity;
 
+        private bool _isShowcaseActive;
+        private Vector3 _showcasePosition;
+        private Quaternion _showcaseBaseRotation;
+        private float _showcaseSwayDegrees;
+        private float _showcaseSwaySpeed;
+        private float _showcaseElapsed;
+
         public Transform CameraTransform => _cameraTransform;
         public bool IsSpectatorActive => _spectatorController != null && _spectatorController.enabled;
 
@@ -75,6 +82,8 @@ namespace Escape.CameraRig
             _isInputLocked = false;
             _isGlancing = false;
             _shakeTimer = 0f;
+            _isShowcaseActive = false;
+            _showcaseElapsed = 0f;
             _hasInitialized = true;
 
             Cursor.lockState = CursorLockMode.None;
@@ -108,6 +117,24 @@ namespace Escape.CameraRig
             _shakeIntensity = intensity;
             _shakeDuration = duration;
             _shakeTimer = duration;
+        }
+
+        public void EnterShowcaseView(Vector3 worldPosition, Quaternion baseRotation, float swayDegrees = 7f, float swaySpeed = 0.35f)
+        {
+            _isShowcaseActive = true;
+            _showcasePosition = worldPosition;
+            _showcaseBaseRotation = baseRotation;
+            _showcaseSwayDegrees = swayDegrees;
+            _showcaseSwaySpeed = swaySpeed;
+            _showcaseElapsed = 0f;
+            _isGlancing = false;
+            _dragArmed = false;
+            _shakeTimer = 0f;
+
+            if (_cameraTransform != null)
+            {
+                _cameraTransform.SetPositionAndRotation(_showcasePosition, _showcaseBaseRotation);
+            }
         }
 
         public void SnapBehindTarget()
@@ -156,6 +183,18 @@ namespace Escape.CameraRig
 
             if (_spectatorController != null && _spectatorController.enabled)
             {
+                return;
+            }
+
+            if (_isShowcaseActive)
+            {
+                float showcaseDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                _showcaseElapsed += showcaseDt;
+                float yawOffset = Mathf.Sin(_showcaseElapsed * _showcaseSwaySpeed) * _showcaseSwayDegrees;
+                if (_cameraTransform != null)
+                {
+                    _cameraTransform.SetPositionAndRotation(_showcasePosition, _showcaseBaseRotation * Quaternion.Euler(0f, yawOffset, 0f));
+                }
                 return;
             }
 
