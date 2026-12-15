@@ -117,3 +117,7 @@ InitTestScene*.unity*
 /PROJECT.md
 /.claude/
 /Docs/
+
+# Local IDE & third-party editor preferences
+/.vscode/
+/ProjectSettings/ToonyColorsPro.json
