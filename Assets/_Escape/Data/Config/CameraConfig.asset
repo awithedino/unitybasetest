@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d62a300c4d7efcb4a92f8abb78224469, type: 3}
+  m_Name: CameraConfig
+  m_EditorClassIdentifier: 
+  _distance: 5.2
+  _minDistance: 0.9
+  _ventMaxDistance: 2.3
+  _pivotHeight: 1.45
+  _ventPivotHeight: 1.15
+  _followSmoothing: 14
+  _orbitSensitivity: 3.2
+  _minPitch: -35
+  _maxPitch: 65
+  _collisionRadius: 0.25
+  _ventCeilingCheckHeight: 2.5
+  _glanceDuration: 1.1
+  _fadeCharacterDistance: 1.25

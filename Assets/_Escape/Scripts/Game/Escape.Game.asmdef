@@ -1,0 +1,19 @@
+{
+  "name": "Escape.Game",
+  "rootNamespace": "Escape",
+  "references": [
+    "Escape.Core",
+    "Unity.TextMeshPro",
+    "MoreMountains.Feedbacks",
+    "MoreMountains.Tools"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
